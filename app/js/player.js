@@ -5,8 +5,8 @@
 //  - lecteur intégré officiel de YouTube (IFrame API), utilisé en secours si un titre
 //    ne passe pas en audio direct, ou si l'audio direct est désactivé.
 
-import * as api from './api.js';
-import { library, session, settings } from './store.js';
+import * as api from './api.js?v=__V__';
+import { library, session, settings } from './store.js?v=__V__';
 
 const listeners = new Set();
 export const onPlayerChange = (fn) => listeners.add(fn);

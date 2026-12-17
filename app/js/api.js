@@ -2,7 +2,7 @@
 // (shared/src/commonMain/kotlin/com/metrolist/shared/api). Les requêtes passent par
 // un petit proxy CORS (voir /proxy) car music.youtube.com refuse les appels du navigateur.
 
-import { settings } from './store.js';
+import { settings } from './store.js?v=__V__';
 
 const CLIENT_VERSION = '1.20251210.03.00';
 

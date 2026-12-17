@@ -1,7 +1,7 @@
-import * as api from './api.js';
-import * as player from './player.js';
-import { state } from './player.js';
-import { settings, library, onLibraryChange } from './store.js';
+import * as api from './api.js?v=__V__';
+import * as player from './player.js?v=__V__';
+import { state } from './player.js?v=__V__';
+import { settings, library, onLibraryChange } from './store.js?v=__V__';
 
 const $ = (s, r = document) => r.querySelector(s);
 const view = $('#view');
@@ -1162,6 +1162,24 @@ if (shared && !location.hash) {
   else if (vid) player.playRadio({ type: 'song', id: vid, title: 'Chargement…', artists: [], thumb: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`, duration: 0 });
   else location.hash = `#/search?q=${encodeURIComponent(shared)}`;
 }
+
+/* ---------- mises à jour ----------
+   GitHub Pages autorise le navigateur à garder les fichiers 10 minutes en cache.
+   On compare la version chargée à celle en ligne et on recharge la page si elle a changé
+   (jamais pendant la lecture, pour ne pas couper la musique). */
+const APP_VERSION = document.querySelector('meta[name=sonae-version]')?.content;
+async function checkUpdate() {
+  if (!APP_VERSION || APP_VERSION.startsWith('__') || state.playing) return;
+  try {
+    const r = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' });
+    const { v } = await r.json();
+    if (!v || v === APP_VERSION || sessionStorage.getItem('sonae:reloaded') === v) return;
+    sessionStorage.setItem('sonae:reloaded', v);
+    location.reload();
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && checkUpdate());
+setTimeout(checkUpdate, 1500);
 
 applyTheme();
 player.restore();

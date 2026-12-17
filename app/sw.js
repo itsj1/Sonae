@@ -38,7 +38,8 @@ self.addEventListener('fetch', (e) => {
   // Interface : réseau d'abord (pour recevoir les mises à jour), cache en secours.
   if (url.origin === location.origin) {
     e.respondWith(
-      fetch(req)
+      // no-cache : on revalide auprès du serveur au lieu de prendre la copie gardée 10 minutes.
+      fetch(req.mode === 'navigate' ? new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : new Request(req, { cache: 'no-cache' }))
         .then((res) => {
           if (res.ok) caches.open(VERSION).then((c) => c.put(req, res.clone()));
           return res;
