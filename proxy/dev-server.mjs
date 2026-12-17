@@ -12,11 +12,11 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${port}`);
-  if (url.pathname.startsWith('/youtubei/') || req.method === 'OPTIONS') {
+  if (url.pathname.startsWith('/youtubei/') || url.pathname.startsWith('/audio/') || req.method === 'OPTIONS') {
     const chunks = [];
     for await (const c of req) chunks.push(c);
     try {
-      const r = await worker.fetch(new Request(url, { method: req.method, headers: req.headers, body: req.method === 'POST' ? Buffer.concat(chunks) : undefined }), {});
+      const r = await worker.fetch(new Request(url, { method: req.method, headers: req.headers, body: req.method === 'POST' ? Buffer.concat(chunks) : undefined }), { ALLOWED_ORIGIN: process.env.ALLOWED_ORIGIN });
       res.writeHead(r.status, Object.fromEntries(r.headers));
       res.end(Buffer.from(await r.arrayBuffer()));
     } catch (e) {

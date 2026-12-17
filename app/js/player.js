@@ -1,9 +1,12 @@
 // Lecteur : file d'attente, lecture aléatoire/répétition, radio automatique, Media Session.
-// La lecture passe par le lecteur intégré officiel de YouTube (IFrame API) : il fonctionne
-// depuis une page statique, sans résolution de flux ni contournement de signature.
+// Deux moteurs :
+//  - « audio direct » : un élément <audio> lit le son fourni par le proxy (/audio/<id>).
+//    C'est le seul qui continue écran verrouillé, notamment sur iPhone.
+//  - lecteur intégré officiel de YouTube (IFrame API), utilisé en secours si un titre
+//    ne passe pas en audio direct, ou si l'audio direct est désactivé.
 
 import * as api from './api.js';
-import { library, session } from './store.js';
+import { library, session, settings } from './store.js';
 
 const listeners = new Set();
 export const onPlayerChange = (fn) => listeners.add(fn);
@@ -20,6 +23,8 @@ export const state = {
   repeat: 'off', // off | all | one
   autoplay: true, // radio infinie quand la file se termine
   keepScreenOn: !!localStorage.getItem('metroweb:keepScreenOn'),
+  directAudio: localStorage.getItem('metroweb:directAudio') !== '0',
+  engine: 'audio', // moteur du titre en cours : 'audio' ou 'yt'
   get current() {
     return this.queue[this.index] || null;
   },
@@ -37,6 +42,99 @@ let lastLoad = 0;
 // pour ne pas relancer la musique si on débranche ses écouteurs, par exemple.
 const autoResumeWindow = () => Date.now() - hiddenAt < 5000 || Date.now() - lastLoad < 10000;
 document.addEventListener('visibilitychange', () => document.hidden && (hiddenAt = Date.now()));
+
+/* ---------- moteur « audio direct » ---------- */
+
+const audio = new Audio();
+audio.preload = 'auto';
+audio.setAttribute('playsinline', '');
+let pendingSeek = 0;
+let audioWatchdog = null;
+let lastPersist = 0;
+
+function audioUrl(id) {
+  const proxy = (settings.get('proxy') || '').replace(/\/+$/, '');
+  if (!proxy) return null;
+  const vd = localStorage.getItem('metroweb:visitor');
+  return `${proxy}/audio/${id}${vd ? `?vd=${encodeURIComponent(vd)}` : ''}`;
+}
+
+const isAudio = () => state.engine === 'audio';
+
+audio.addEventListener('loadedmetadata', () => {
+  if (pendingSeek) {
+    audio.currentTime = pendingSeek;
+    pendingSeek = 0;
+  }
+  if (isFinite(audio.duration)) state.duration = audio.duration;
+});
+audio.addEventListener('playing', () => {
+  if (!isAudio()) return;
+  clearTimeout(audioWatchdog);
+  state.playing = true;
+  state.buffering = false;
+  keepAwake();
+  updateMediaSession();
+  emit('state');
+});
+audio.addEventListener('pause', () => {
+  if (!isAudio() || audio.ended) return;
+  state.playing = false;
+  updateMediaSession();
+  emit('state');
+});
+audio.addEventListener('waiting', () => {
+  if (!isAudio()) return;
+  state.buffering = true;
+  emit('state');
+});
+audio.addEventListener('timeupdate', () => {
+  if (!isAudio()) return;
+  state.position = audio.currentTime || 0;
+  if (isFinite(audio.duration)) state.duration = audio.duration;
+  emit('time');
+  setPosition();
+  if (Date.now() - lastPersist > 5000) (lastPersist = Date.now()), persist();
+});
+audio.addEventListener('ended', () => {
+  if (!isAudio()) return;
+  state.playing = false;
+  if (state.repeat === 'one') {
+    audio.currentTime = 0;
+    audio.play();
+    return;
+  }
+  next(true);
+});
+audio.addEventListener('error', () => {
+  if (isAudio() && audio.src && audio.getAttribute('data-id') === state.current?.id) fallbackToYouTube();
+});
+
+/** L'audio direct a échoué pour ce titre : on bascule sur le lecteur YouTube. */
+export function switchToVideo() {
+  fallbackToYouTube(true);
+}
+
+function fallbackToYouTube(silent = false) {
+  clearTimeout(audioWatchdog);
+  const song = state.current;
+  if (!song || !isAudio()) return;
+  console.warn('Audio direct indisponible, lecteur YouTube pour', song.id);
+  const pos = audio.currentTime || state.position || 0;
+  audio.removeAttribute('src');
+  audio.removeAttribute('data-id');
+  audio.load();
+  state.engine = 'yt';
+  if (!silent) emit({ error: 'Audio direct indisponible pour ce titre : lecteur YouTube (s’arrête écran verrouillé)' });
+  loadIframeApi().then((p) => p.loadVideoById({ videoId: song.id, startSeconds: pos }));
+}
+
+function setPosition() {
+  if (!('setPositionState' in (navigator.mediaSession || {})) || !state.duration) return;
+  try {
+    navigator.mediaSession.setPositionState({ duration: state.duration, position: Math.min(state.position, state.duration), playbackRate: 1 });
+  } catch {}
+}
 
 function loadIframeApi() {
   if (ready) return ready;
@@ -62,6 +160,7 @@ function loadIframeApi() {
 }
 
 function onStateChange(e) {
+  if (isAudio()) return;
   const S = YT.PlayerState;
   state.buffering = e.data === S.BUFFERING;
   if (e.data === S.PLAYING) {
@@ -92,6 +191,7 @@ function onStateChange(e) {
 }
 
 function onError(e) {
+  if (isAudio()) return;
   // 100 : supprimée ; 101/150 : intégration interdite par l'ayant droit.
   const msg = e.data === 101 || e.data === 150 ? 'Ce titre ne peut pas être lu hors de YouTube' : 'Lecture impossible';
   emit({ error: `${msg} — titre suivant` });
@@ -101,15 +201,11 @@ function onError(e) {
 function startTick() {
   clearInterval(tick);
   tick = setInterval(() => {
-    if (!yt?.getCurrentTime) return;
+    if (isAudio() || !yt?.getCurrentTime) return;
     state.position = yt.getCurrentTime() || 0;
     state.duration = yt.getDuration() || state.duration;
     emit('time');
-    if ('setPositionState' in (navigator.mediaSession || {}) && state.duration) {
-      try {
-        navigator.mediaSession.setPositionState({ duration: state.duration, position: Math.min(state.position, state.duration), playbackRate: 1 });
-      } catch {}
-    }
+    setPosition();
     if (Math.floor(state.position) % 5 === 0) persist();
   }, 500);
 }
@@ -126,14 +222,40 @@ async function loadCurrent(autoplay = true, start = 0) {
   state.buffering = true;
   emit('track');
   updateMediaSession();
-  const p = await loadIframeApi();
   lastLoad = Date.now();
   if (autoplay) userPaused = false;
-  if (autoplay) p.loadVideoById({ videoId: song.id, startSeconds: start });
-  else p.cueVideoById({ videoId: song.id, startSeconds: start });
-  library.pushHistory(song);
+  if (autoplay) library.pushHistory(song);
   persist();
   if (state.autoplay && state.index >= state.queue.length - 2) extendWithRadio();
+
+  const src = state.directAudio && audioUrl(song.id);
+  if (src) {
+    // Pas d'« await » avant audio.play() : sur iPhone, la lecture doit partir du geste de l'utilisateur.
+    state.engine = 'audio';
+    yt?.stopVideo?.();
+    clearTimeout(audioWatchdog);
+    pendingSeek = start;
+    audio.setAttribute('data-id', song.id);
+    audio.src = src;
+    if (autoplay) {
+      audio.play().catch((e) => {
+        if (e.name === 'NotAllowedError') {
+          state.playing = false;
+          emit('state');
+        }
+      });
+      // Rien au bout de 15 s (flux bloqué) : on passe au lecteur YouTube.
+      audioWatchdog = setTimeout(() => audio.getAttribute('data-id') === song.id && audio.readyState < 3 && !document.hidden && fallbackToYouTube(), 15000);
+    }
+    return;
+  }
+
+  state.engine = 'yt';
+  audio.pause();
+  const p = await loadIframeApi();
+  if (state.current !== song) return;
+  if (autoplay) p.loadVideoById({ videoId: song.id, startSeconds: start });
+  else p.cueVideoById({ videoId: song.id, startSeconds: start });
 }
 
 async function extendWithRadio() {
@@ -232,19 +354,28 @@ export function move(from, to) {
 export function play() {
   userPaused = false;
   if (!state.current) return;
+  if (isAudio()) {
+    if (!audio.getAttribute('data-id')) return loadCurrent(true, state.position);
+    audio.play().catch(() => {});
+    return;
+  }
   if (!yt) return loadCurrent(true, state.position);
   yt.playVideo();
 }
 export function pause() {
   userPaused = true;
-  yt?.pauseVideo();
+  if (isAudio()) audio.pause();
+  else yt?.pauseVideo();
 }
 export function toggle() {
   state.playing ? pause() : play();
 }
 export function seek(sec) {
   state.position = sec;
-  yt?.seekTo(sec, true);
+  if (isAudio()) {
+    if (audio.readyState > 0) audio.currentTime = sec;
+    else pendingSeek = sec;
+  } else yt?.seekTo(sec, true);
   emit('time');
 }
 
@@ -296,7 +427,13 @@ export function cycleRepeat() {
 }
 
 export function setVolume(v) {
+  audio.volume = v / 100;
   yt?.setVolume(v);
+}
+
+export function setDirectAudio(v) {
+  state.directAudio = v;
+  localStorage.setItem('metroweb:directAudio', v ? '1' : '0');
 }
 
 /* ---------- Media Session (écran verrouillé, casque, notification) ---------- */
@@ -339,7 +476,7 @@ export function restore() {
   state.duration = state.current?.duration || 0;
   emit('queue');
   emit('track');
-  loadIframeApi().then((p) => p.cueVideoById({ videoId: state.current.id, startSeconds: state.position }));
+  loadCurrent(false, state.position);
 }
 
 export function setAutoplay(v) {
@@ -364,7 +501,7 @@ function releaseAwake() {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && state.playing) keepAwake();
   // De retour sur l'app : si la lecture a été coupée malgré tout, on reprend.
-  if (!document.hidden && !userPaused && state.current && yt?.getPlayerState?.() === YT.PlayerState.PAUSED) yt.playVideo();
+  if (!document.hidden && !isAudio() && !userPaused && state.current && yt?.getPlayerState?.() === YT.PlayerState.PAUSED) yt.playVideo();
 });
 
 export function setKeepScreenOn(v) {

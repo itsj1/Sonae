@@ -32,7 +32,7 @@ InnerTube (client `WEB_REMIX`, filtres de recherche, radio, paroles LRCLIB…), 
 
 YouTube Music refuse les requêtes venant d'un autre site (CORS) : une page hébergée sur
 GitHub Pages ne peut pas l'interroger directement. Le dossier `proxy/` contient un
-mini-proxy qui ne relaie **que** les appels `music.youtube.com/youtubei/v1/*`.
+mini-proxy qui relaie les appels `music.youtube.com/youtubei/v1/*` et fournit l'audio des titres (`/audio/<id>`).
 
 **Sans installation (tableau de bord Cloudflare)** :
 1. Créez un compte gratuit sur [dash.cloudflare.com](https://dash.cloudflare.com).
@@ -68,11 +68,14 @@ Puis ouvrez <http://localhost:8080> et mettez `http://localhost:8080` comme adre
 
 ## Limites connues
 
-- **Lecture** : l'audio passe par le lecteur intégré officiel de YouTube (IFrame API). C'est la seule
-  méthode fiable depuis une page statique, mais certains titres dont l'intégration est interdite par
-  l'ayant droit sont sautés automatiquement.
-- **Arrière-plan** : sur mobile, le navigateur peut mettre la lecture en pause quand l'écran est
-  verrouillé ou l'app en arrière-plan (surtout sur iPhone). Metrolist natif n'a pas cette limite.
+- **Lecture** : par défaut, le son est lu en « audio direct » : le proxy demande à YouTube Music le
+  lien audio (client visionOS, comme Metrolist) et transmet le son (AAC). C'est ce qui permet
+  l'écoute écran verrouillé, y compris sur iPhone. Si un titre ne passe pas ainsi, l'app bascule
+  automatiquement sur le lecteur intégré officiel de YouTube, qui, lui, s'arrête écran verrouillé.
+- **Fragilité de l'audio direct** : YouTube peut bloquer les serveurs de Cloudflare ou modifier le client
+  visionOS à tout moment. Pour diagnostiquer, ouvrez `https://<votre-worker>/audio/<id-video>?info=1`.
+- **Après une mise à jour de `proxy/worker.js`**, recopiez son contenu dans votre Worker Cloudflare
+  (Edit code → coller → Deploy) : GitHub ne met à jour que l'app, pas le proxy.
 - **Pas de connexion à un compte Google** : la bibliothèque est stockée localement sur l'appareil
   (exportable depuis les réglages).
 
