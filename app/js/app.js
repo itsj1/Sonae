@@ -413,8 +413,6 @@ function viewFavorites() {
   liked = [...liked].sort((a, b) => (letterOf(a.title) === '#') - (letterOf(b.title) === '#') ? (letterOf(a.title) === '#' ? -1 : 1) : sortKey(a.title).localeCompare(sortKey(b.title), 'fr', { sensitivity: 'base', numeric: true }));
   $('#top-action').innerHTML = `<button class="icon-btn accent" id="fav-play" aria-label="Tout lire">${I.play}</button>`;
   $('#fav-play').onclick = () => player.playList(liked, 0);
-  $('#top-left').innerHTML = `<button class="icon-btn accent" id="fav-search" aria-label="Rechercher dans les favoris">${I.search}</button>`;
-  $('#fav-search').onclick = () => openFavSearch(sort);
   // Mêmes index de registre pour la liste (data-list) et les lignes.
   const ids = liked.map((x) => reg(x));
   registry.length -= ids.length;
@@ -433,10 +431,16 @@ function viewFavorites() {
     rows += rowHTML(x);
   });
   view.innerHTML = `
+    <div class="fav-searchbar" id="fav-sb"><input id="fav-q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Rechercher dans les favoris"><button class="btn ghost" id="fav-cancel" hidden>Annuler</button></div>
     <button class="shuffle-bar" id="fav-shuffle">${I.shuffle}Lecture aléatoire</button>
-    <div class="compact ${sort === 'az' ? 'with-index' : ''}" id="fav-list" data-list='${JSON.stringify(ids)}'>${rows}</div>
+    <div class="compact ${sort === 'az' ? 'with-index' : ''}" style="min-height:100vh" id="fav-list" data-list='${JSON.stringify(ids)}'>${rows}</div>
     ${sort === 'az' ? `<div class="az-index" id="az"><div class="az-pill">${LETTERS.map((l) => `<span data-l="${l}">${l}</span>`).join('')}</div></div>` : ''}`;
   $('#fav-shuffle').onclick = () => player.playList(liked, 0, { shuffle: true });
+  setupFavSearch();
+  // Comme sur iOS : la barre de recherche est cachée au-dessus de la liste, on la fait apparaître en tirant vers le bas.
+  const hide = () => window.scrollY < 5 && window.scrollTo(0, $('#fav-sb')?.offsetHeight || 0);
+  hide();
+  requestAnimationFrame(hide);
   const az = $('#az');
   if (az) {
     // Toucher ou glisser sur l'index : la lettre est déduite de la hauteur du doigt.
@@ -471,17 +475,13 @@ function viewFavorites() {
 
 // Recherche dans les favoris : champ dans la barre du haut, filtre instantané.
 const fold = (t = '') => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-function openFavSearch(sort) {
-  const bar = $('.topbar');
-  if ($('#top-q')) return $('#top-q').focus();
-  bar.classList.add('top-search');
-  $('#title').insertAdjacentHTML('afterend', '<input id="top-q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Rechercher dans les favoris">');
-  $('#top-action').innerHTML = '<button class="btn ghost" id="fav-cancel">Annuler</button>';
-  const input = $('#top-q');
+function setupFavSearch() {
+  const input = $('#fav-q');
+  const cancel = $('#fav-cancel');
   const list = $('#fav-list');
   const az = $('#az');
   list.insertAdjacentHTML('afterend', '<div class="empty" id="fav-none" hidden>Aucun favori ne correspond.</div>');
-  input.oninput = () => {
+  const filter = () => {
     const q = fold(input.value.trim());
     let shown = 0;
     list.querySelectorAll('.row.song').forEach((r) => {
@@ -493,14 +493,20 @@ function openFavSearch(sort) {
     list.querySelectorAll('.letter-head').forEach((h) => (h.hidden = !!q));
     if (az) az.hidden = !!q;
     $('#fav-none').hidden = shown > 0;
-    window.scrollTo(0, 0);
+    if (q) window.scrollTo(0, 0);
   };
+  input.oninput = filter;
+  input.onfocus = () => (cancel.hidden = false);
+  input.onblur = () => (cancel.hidden = !input.value);
   input.onkeydown = (e) => e.key === 'Enter' && input.blur();
-  $('#fav-cancel').onclick = () => {
-    closeTopSearch();
-    viewFavorites();
+  cancel.onpointerdown = (e) => e.preventDefault();
+  cancel.onclick = () => {
+    input.value = '';
+    filter();
+    input.blur();
+    cancel.hidden = true;
+    window.scrollTo(0, $('#fav-sb').offsetHeight);
   };
-  input.focus();
 }
 function closeTopSearch() {
   $('.topbar').classList.remove('top-search');
@@ -1127,7 +1133,7 @@ player.onPlayerChange((what) => {
 });
 onLibraryChange(() => {
   updateNow();
-  if (curRoot === 'favorites' && !nowOpen && !$('#top-q') && library.liked().length !== lastLikedCount) {
+  if (curRoot === 'favorites' && !nowOpen && !$('#fav-q')?.value && document.activeElement?.id !== 'fav-q' && library.liked().length !== lastLikedCount) {
     const y = window.scrollY;
     viewFavorites();
     window.scrollTo(0, y);
@@ -1181,6 +1187,7 @@ async function checkUpdate() {
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && checkUpdate());
 setTimeout(checkUpdate, 1500);
 
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 applyTheme();
 player.restore();
 updateNow();

@@ -176,7 +176,7 @@ main {
 
 /* Recherche dans la barre du haut (favoris) */
 .topbar.top-search h1 { display: none; }
-#top-q {
+#top-q, #fav-q {
   width: 100%; min-width: 0; padding: 9px 12px 9px 36px; border: 0; outline: none; border-radius: 10px;
   background: var(--surface-2) url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%238e8e93" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20.5 20.5"/></svg>') 10px center / 20px no-repeat;
   color: var(--text); font-size: 16px;
@@ -413,3 +413,7 @@ code { background: var(--surface-2); padding: 1px 6px; border-radius: 5px; font-
 .searching:has(#sug:not([hidden])) #results { display: none; }
 .empty .big-icon { display: block; }
 #fav-search svg { width: 26px; height: 26px; }
+
+/* Barre de recherche des favoris (cachée au-dessus de la liste) */
+.fav-searchbar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: var(--bg); }
+.fav-searchbar .btn.ghost { padding: 8px 4px; font-size: 16px; }
