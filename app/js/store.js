@@ -112,10 +112,20 @@ export const library = {
   export() {
     return JSON.stringify({ version: 1, liked: read('liked', []), playlists: read('playlists', []), saved: read('saved', []), history: read('history', []) }, null, 2);
   },
+  // Fusion : ce qui est déjà sur l'appareil est conservé, les éléments importés absents sont ajoutés.
   import(json) {
     const data = JSON.parse(json);
-    for (const k of ['liked', 'playlists', 'saved', 'history']) if (Array.isArray(data[k])) write(k, data[k]);
+    let added = 0;
+    for (const k of ['liked', 'playlists', 'saved', 'history']) {
+      if (!Array.isArray(data[k])) continue;
+      const cur = read(k, []);
+      const ids = new Set(cur.map((x) => x.id));
+      const extra = data[k].filter((x) => x?.id && !ids.has(x.id));
+      if (k === 'liked') added = extra.length;
+      write(k, k === 'history' ? [...cur, ...extra].slice(0, 300) : [...cur, ...extra]);
+    }
     emit();
+    return added;
   },
 };
 

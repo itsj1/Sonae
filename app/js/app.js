@@ -541,7 +541,7 @@ function viewBackup() {
   setTitle('Sauvegarde');
   const l = library;
   view.innerHTML = `
-    <div class="menu-note" style="margin-top:0">Vos favoris (${l.liked().length}), playlists (${l.playlists().length}), éléments enregistrés et historique sont stockés uniquement sur cet appareil. Exportez-les pour les garder ou les transférer sur un autre appareil.</div>
+    <div class="menu-note" style="margin-top:0">Vos favoris (${l.liked().length}), playlists (${l.playlists().length}), éléments enregistrés et historique sont stockés uniquement sur cet appareil. Exportez-les pour les garder ou les transférer sur un autre appareil. L’import ajoute les éléments du fichier sans effacer ceux déjà présents.</div>
     <div class="menu-group" style="margin-top:0;border-top:0">
       <button class="menu-row" id="s-export" style="width:100%">${I.backup}<span class="label" style="text-align:left">Exporter une sauvegarde</span></button>
       <button class="menu-row" id="s-import" style="width:100%">${I.queue}<span class="label" style="text-align:left">Importer une sauvegarde</span></button>
@@ -555,8 +555,8 @@ function viewBackup() {
     const inp = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/json' });
     inp.onchange = async () => {
       try {
-        library.import(await inp.files[0].text());
-        toast('Sauvegarde importée');
+        const n = library.import(await inp.files[0].text());
+        toast(n ? `Sauvegarde importée : ${n} titre${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''} aux favoris` : 'Sauvegarde importée');
         viewBackup();
       } catch {
         toast('Fichier invalide');
