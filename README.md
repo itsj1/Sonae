@@ -9,7 +9,8 @@ InnerTube (client `WEB_REMIX`, filtres de recherche, radio, paroles LRCLIB…), 
 
 ## Fonctionnalités
 
-- Accueil YouTube Music avec catégories (Énergie, Détente…) et défilement infini
+- Quatre onglets : **Favoris** (page d’ouverture, classés A–Z avec index alphabétique), **Playlists**, **Recherche** (avec la découverte YouTube Music : catégories et défilement infini) et **Plus** (sauvegarde, réglages, thème)
+- Thème noir avec couleur d’accent au choix (orange par défaut, ou couleur de la pochette)
 - Recherche avec suggestions, historique et filtres (titres, vidéos, albums, artistes, playlists)
 - Pages artiste, album et playlist (jusqu'à ~1000 titres)
 - Lecteur : file d'attente réorganisable, aléatoire, répétition, **radio automatique** en fin de file

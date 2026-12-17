@@ -29,6 +29,13 @@ const I = {
   video: '<svg viewBox="0 0 24 24"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11z"/></svg>',
   history: '<svg viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l4 4 4-4H6a7 7 0 1 1 2 4.9l-1.4 1.4A9 9 0 1 0 13 3zm-1 5v5l4.3 2.5.7-1.2-3.5-2.1V8z"/></svg>',
   drag: '<svg viewBox="0 0 24 24"><path d="M3 15h18v-2H3zm0 4h18v-2H3zm0-8h18V9H3zm0-6v2h18V5z"/></svg>',
+  chevron: '<svg viewBox="0 0 24 24"><path d="M8.6 16.6 13.2 12 8.6 7.4 10 6l6 6-6 6z"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>',
+  note: '<svg viewBox="0 0 24 24"><path d="M12 3v10.6A4 4 0 1 0 14 17V7h4V3z"/></svg>',
+  backup: '<svg viewBox="0 0 24 24"><path d="M19.4 10A7.5 7.5 0 0 0 5.4 8 6 6 0 0 0 6 20h13a5 5 0 0 0 .4-10zM14 13v4h-4v-4H7l5-5 5 5z"/></svg>',
+  gear: '<svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.3 7.3 0 0 0-1.7-1L15 3h-4l-.4 2.7a7.3 7.3 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.2 1.6 2 3.5 2.5-1a7.3 7.3 0 0 0 1.7 1L11 21h4l.4-2.7a7.3 7.3 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>',
+  palette: '<svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0 0 18 1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H16a5 5 0 0 0 5-5c0-4.4-4-8-9-8zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg>',
+  info: '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2zm0-8h-2V7h2z"/></svg>',
   edit: '<svg viewBox="0 0 24 24"><path d="M3 17.3V21h3.8L17.8 9.9 14 6.2zM20.7 7a1 1 0 0 0 0-1.4l-2.3-2.3a1 1 0 0 0-1.4 0l-1.8 1.8 3.7 3.7z"/></svg>',
 };
 
@@ -83,7 +90,7 @@ function cardHTML(item) {
 }
 
 function shelfHTML(sh) {
-  const more = sh.more ? `<a href="#/more/${encodeURIComponent(sh.more.id)}${sh.more.params ? '?p=' + encodeURIComponent(sh.more.params) : ''}">Plus</a>` : '';
+  const more = sh.more ? `<a href="#/browse/${encodeURIComponent(sh.more.id)}${sh.more.params ? '?p=' + encodeURIComponent(sh.more.params) : ''}">Plus</a>` : '';
   const title = sh.title ? `<h2><span>${esc(sh.title)}</span>${more}</h2>` : '';
   if (sh.layout === 'top') {
     const it = sh.items[0];
@@ -127,29 +134,42 @@ view.addEventListener('click', (e) => {
 /* ---------- vues ---------- */
 
 let homeCache = null;
-async function viewHome(params) {
-  setTitle('Sonae');
-  const chip = params.get('chip');
-  if (!chip && homeCache) return renderHome(homeCache, null);
-  view.innerHTML = loading();
+const bigThumb = (u = '') => u.replace(/=w\d+-h\d+/, '=w720-h720').replace(/\/(hq|mq|sd)default\.jpg/, '/hqdefault.jpg');
+
+// Contenu « découverte » (accueil YouTube Music) affiché sous la recherche.
+async function loadExplore(box, chip) {
+  if (!chip && homeCache) return renderExplore(box, homeCache, null);
+  box.innerHTML = loading();
   try {
     const data = chip ? { ...(await api.browseRaw('FEmusic_home', chip)), chips: homeCache?.chips || [] } : await api.home();
     if (!chip) homeCache = data;
-    renderHome(data, chip);
+    if (box.isConnected) renderExplore(box, data, chip);
   } catch (e) {
-    view.innerHTML = errorHTML(e);
+    box.innerHTML = errorHTML(e);
   }
 }
 
-function renderHome(data, chip) {
-  registry = [];
+function renderExplore(box, data, chip) {
+  // Grande image en tête : premier élément de la première étagère.
+  const sh = data.shelves.find((x) => x.items?.length);
+  const first = sh?.items[0];
+  const hero = $('#hero-feature');
+  if (hero && first) {
+    const hi = reg(first);
+    hero.dataset.hero = hi;
+    hero.querySelector('.bg').style.backgroundImage = `url("${bigThumb(first.thumb)}")`;
+    hero.querySelector('.kicker').textContent = sh.title || 'À découvrir';
+    hero.querySelector('.big').textContent = first.title;
+    hero.querySelector('.sub').textContent = first.subtitle || artistLine(first);
+    hero.querySelector('.hero-bottom').hidden = false;
+  }
   const chips = data.chips?.length
-    ? `<div class="chips">${data.chips.map((c) => `<a class="chip ${c.params === chip ? 'on' : ''}" href="${c.params === chip ? '#/' : '#/?chip=' + encodeURIComponent(c.params)}">${esc(c.title)}</a>`).join('')}</div>`
+    ? `<div class="chips">${data.chips.map((c) => `<a class="chip ${c.params === chip ? 'on' : ''}" href="${c.params === chip ? '#/search' : '#/search?chip=' + encodeURIComponent(c.params)}">${esc(c.title)}</a>`).join('')}</div>`
     : '';
   const hist = !chip && library.history().length
     ? shelfHTML({ title: 'Écoutés récemment', layout: 'carousel', items: library.history().slice(0, 15) })
     : '';
-  view.innerHTML = chips + hist + data.shelves.map(shelfHTML).join('') + '<div id="home-more"></div>';
+  box.innerHTML = chips + hist + data.shelves.map(shelfHTML).join('') + '<div id="home-more"></div>';
   if (!chip && data.continuation) infiniteHome(data);
 }
 
@@ -177,11 +197,28 @@ const recentSearches = () => JSON.parse(localStorage.getItem('metroweb:searches'
 
 async function viewSearch(params) {
   setTitle('Recherche');
+  document.body.classList.add('no-top');
   const q = params.get('q') || '';
   const f = params.get('f') || 'all';
-  view.innerHTML = `<form class="searchbox" id="sf"><input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Titres, artistes, albums…" value="${esc(q)}"></form><ul class="suggest" id="sug"></ul><div id="results"></div>`;
+  const chip = params.get('chip');
+  registry = [];
+  view.innerHTML = `
+    <div class="explore-hero ${q ? 'bar' : ''}" id="hero-feature">
+      <div class="bg"></div>
+      <div class="hero-top">
+        <form class="searchbox on-hero" id="sf"><input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Rechercher" value="${esc(q)}"></form>
+        <button class="btn ghost" id="cancel" type="button" ${q ? '' : 'hidden'}>Annuler</button>
+      </div>
+      <div class="hero-bottom" hidden>
+        <div><div class="kicker"></div><div class="big"></div><div class="s sub"></div></div>
+        <button class="hero-play" id="hero-play" aria-label="Lecture">${I.play}</button>
+      </div>
+    </div>
+    <ul class="suggest" id="sug" hidden></ul>
+    <div id="results"></div>`;
   const input = $('#q');
   const sug = $('#sug');
+  const res = $('#results');
   const go = (text) => {
     text = text.trim();
     if (!text) return;
@@ -189,18 +226,31 @@ async function viewSearch(params) {
     localStorage.setItem('metroweb:searches', JSON.stringify(list));
     location.hash = `#/search?q=${encodeURIComponent(text)}&f=${f}`;
   };
+  const setSearching = (on) => {
+    if (!input.isConnected) return;
+    view.classList.toggle('searching', on || !!q);
+    $('#cancel').hidden = !(on || q);
+    sug.hidden = !on;
+  };
   $('#sf').onsubmit = (e) => {
     e.preventDefault();
     input.blur();
     go(input.value);
   };
+  $('#cancel').onclick = () => (q ? (location.hash = '#/search') : (input.value = '', input.blur(), setSearching(false)));
   const showSug = (list, recent) => {
-    sug.innerHTML = list.map((s) => `<li data-s="${esc(s)}">${recent ? I.history : '<svg viewBox="0 0 24 24"><path d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 14 15.5l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/></svg>'}<span>${esc(s)}</span></li>`).join('');
+    sug.innerHTML = list.map((x) => `<li data-s="${esc(x)}">${recent ? I.history : '<svg viewBox="0 0 24 24"><path d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 14 15.5l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/></svg>'}<span>${esc(x)}</span></li>`).join('');
   };
-  sug.onclick = (e) => {
+  // pointerdown : la suggestion est prise avant que le champ ne perde le focus.
+  sug.onpointerdown = (e) => {
     const li = e.target.closest('li');
-    if (li) go(li.dataset.s);
+    if (li) e.preventDefault(), go(li.dataset.s);
   };
+  input.onfocus = () => {
+    setSearching(true);
+    if (!input.value.trim()) showSug(recentSearches(), true);
+  };
+  input.onblur = () => setTimeout(() => !input.value.trim() && !q && setSearching(false), 150);
   let t;
   input.oninput = () => {
     clearTimeout(t);
@@ -212,12 +262,21 @@ async function viewSearch(params) {
       } catch {}
     }, 220);
   };
-  if (!q) {
-    showSug(recentSearches(), true);
-    input.focus();
-    return;
-  }
-  const res = $('#results');
+  $('#hero-play').onclick = (e) => {
+    e.stopPropagation();
+    const it = registry[+$('#hero-feature').dataset.hero];
+    if (!it) return;
+    if (it.type === 'song') player.playRadio(it);
+    else location.hash = routeFor(it);
+  };
+  $('#hero-feature').onclick = (e) => {
+    // Seule la zone du titre mis en avant est cliquable (la barre de recherche ne doit pas l'ouvrir).
+    if (!e.target.closest('.hero-bottom') || e.target.closest('button') || view.classList.contains('searching')) return;
+    const it = registry[+e.currentTarget.dataset.hero];
+    if (it) it.type === 'song' ? player.playRadio(it) : (location.hash = routeFor(it));
+  };
+  setSearching(false);
+  if (!q) return loadExplore(res, chip);
   res.innerHTML = `<div class="chips">${FILTERS.map(([k, l]) => `<a class="chip ${k === f ? 'on' : ''}" href="#/search?q=${encodeURIComponent(q)}&f=${k}">${l}</a>`).join('')}</div>${loading()}`;
   try {
     const shelves = await api.search(q, f);
@@ -231,7 +290,7 @@ async function viewSearch(params) {
 
 function heroHTML(h, { artist = false } = {}) {
   return `<div class="hero ${artist ? 'artist' : ''}">
-    <img src="${esc(h.thumb)}" alt="">
+    ${h.mosaic || `<img src="${esc(h.thumb)}" alt="">`}
     <h2>${esc(h.title)}</h2>
     ${h.author ? `<div class="s">${esc(h.author)}</div>` : ''}
     ${h.subtitle ? `<div class="s">${esc(h.subtitle)}</div>` : ''}
@@ -330,38 +389,223 @@ async function viewMore(id, params) {
   }
 }
 
-function viewLibrary(params) {
-  setTitle('Bibliothèque');
-  const tab = params.get('t') || 'liked';
-  const tabs = [['liked', 'Titres aimés'], ['playlists', 'Playlists'], ['saved', 'Enregistrés'], ['history', 'Historique']];
+// Lettre de rangement : sans accents, « # » pour ce qui ne commence pas par une lettre.
+const letterOf = (t = '') => {
+  const c = t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().charAt(0).toUpperCase();
+  return /[A-Z]/.test(c) ? c : '#';
+};
+const LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+
+function viewFavorites() {
+  setTitle('Favoris');
   registry = [];
-  let body = '';
-  if (tab === 'liked') {
-    const liked = library.liked();
-    body = liked.length
-      ? `<div class="actions"><button class="btn primary" id="l-play">${I.play}Lecture</button><button class="btn" id="l-shuffle">${I.shuffle}Aléatoire</button></div>${listBlock(liked)}`
-      : '<div class="empty">Appuyez sur ♥ pendant la lecture pour retrouver vos titres ici.</div>';
-  } else if (tab === 'playlists') {
-    const pls = library.playlists();
-    body = `<div class="actions"><button class="btn primary" id="l-new">${I.plist}Nouvelle playlist</button></div>` +
-      (pls.length
-        ? pls.map((p) => `<a class="row" href="#/local/${p.id}"><img src="${esc(p.tracks[0]?.thumb || 'icons/icon-192.png')}" alt=""><div class="meta"><div class="t">${esc(p.name)}</div><div class="s">${p.tracks.length} titre${p.tracks.length > 1 ? 's' : ''}</div></div></a>`).join('')
-        : '<div class="empty">Aucune playlist locale.</div>');
-  } else if (tab === 'saved') {
-    const saved = library.saved();
-    body = saved.length ? saved.map((x) => rowHTML(x)).join('') : '<div class="empty">Enregistrez des albums, playlists et artistes avec l’icône marque-page.</div>';
-  } else {
-    const h = library.history();
-    body = h.length ? `<div class="actions"><button class="btn" id="l-clear">${I.trash}Effacer l'historique</button></div>${listBlock(h)}` : '<div class="empty">Aucune écoute pour le moment.</div>';
+  const sort = localStorage.getItem('metroweb:favSort') || 'az';
+  let liked = library.liked();
+  lastLikedCount = liked.length;
+  if (!liked.length) {
+    view.innerHTML = `<div class="empty">${I.heartOn.replace('<svg', '<svg class="big-icon"')}<p><b>Aucun favori pour l’instant</b></p><p>Touchez ♥ pendant la lecture, ou « J’aime » dans le menu ⋮ d’un titre.</p><a class="btn primary" href="#/search">Rechercher de la musique</a></div>`;
+    return;
   }
-  view.innerHTML = `<div class="chips">${tabs.map(([k, l]) => `<a class="chip ${k === tab ? 'on' : ''}" href="#/library?t=${k}">${l}</a>`).join('')}</div>${body}`;
-  $('#l-play') && ($('#l-play').onclick = () => player.playList(library.liked(), 0));
-  $('#l-shuffle') && ($('#l-shuffle').onclick = () => player.playList(library.liked(), 0, { shuffle: true }));
-  $('#l-clear') && ($('#l-clear').onclick = () => confirm('Effacer tout l’historique ?') && (library.clearHistory(), viewLibrary(params)));
-  $('#l-new') && ($('#l-new').onclick = () => {
-    const name = prompt('Nom de la playlist');
-    if (name?.trim()) library.createPlaylist(name.trim()), viewLibrary(params);
+  if (sort === 'az') liked = [...liked].sort((a, b) => a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' }));
+  $('#top-action').innerHTML = `<button class="icon-btn accent" id="fav-play" aria-label="Tout lire">${I.play}</button>`;
+  $('#fav-play').onclick = () => player.playList(liked, 0);
+  // Mêmes index de registre pour la liste (data-list) et les lignes.
+  const ids = liked.map((x) => reg(x));
+  registry.length -= ids.length;
+  let rows = '';
+  let cur = null;
+  const present = new Set();
+  liked.forEach((x) => {
+    if (sort === 'az') {
+      const l = letterOf(x.title);
+      if (l !== cur) {
+        cur = l;
+        present.add(l);
+        rows += `<div class="letter-head" id="sec-${l === '#' ? 'num' : l}">${l}</div>`;
+      }
+    }
+    rows += rowHTML(x);
   });
+  view.innerHTML = `
+    <button class="shuffle-bar" id="fav-shuffle">${I.shuffle}Lecture aléatoire</button>
+    <div class="sort-toggle"><button data-sort="az" class="${sort === 'az' ? 'on' : ''}">A–Z</button><button data-sort="recent" class="${sort === 'recent' ? 'on' : ''}">Ajoutés récemment</button></div>
+    <div class="${sort === 'az' ? 'with-index' : ''}" data-list='${JSON.stringify(ids)}'>${rows}</div>
+    ${sort === 'az' ? `<div class="az-index" id="az">${LETTERS.map((l) => `<span data-l="${l}">${l}</span>`).join('')}</div>` : ''}`;
+  $('#fav-shuffle').onclick = () => player.playList(liked, 0, { shuffle: true });
+  view.querySelector('.sort-toggle').onclick = (e) => {
+    const b = e.target.closest('[data-sort]');
+    if (!b) return;
+    localStorage.setItem('metroweb:favSort', b.dataset.sort);
+    viewFavorites();
+  };
+  const az = $('#az');
+  if (az) {
+    // Toucher ou glisser sur l'index : on saute à la lettre (ou à la suivante présente).
+    const jump = (y) => {
+      const el = document.elementFromPoint(az.getBoundingClientRect().left + 13, y)?.closest('[data-l]');
+      if (!el) return;
+      const from = LETTERS.indexOf(el.dataset.l);
+      const l = LETTERS.slice(from).find((x) => present.has(x)) || [...present].pop();
+      const head = document.getElementById('sec-' + (l === '#' ? 'num' : l));
+      if (!head) return;
+      const top = head.getBoundingClientRect().top + window.scrollY - $('.topbar').offsetHeight;
+      window.scrollTo(0, top);
+    };
+    az.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      jump(e.clientY);
+      const mv = (ev) => jump(ev.clientY);
+      az.setPointerCapture?.(e.pointerId);
+      az.addEventListener('pointermove', mv);
+      az.addEventListener('pointerup', () => az.removeEventListener('pointermove', mv), { once: true });
+    });
+  }
+}
+
+function mosaicHTML(tracks) {
+  const th = [...new Set((tracks || []).map((t) => t.thumb).filter(Boolean))].slice(0, 4);
+  if (!th.length) return `<div class="mosaic empty-mosaic">${I.note}</div>`;
+  if (th.length < 4) return `<div class="mosaic one"><img loading="lazy" src="${esc(th[0])}" alt=""></div>`;
+  return `<div class="mosaic">${th.map((u) => `<img loading="lazy" src="${esc(u)}" alt="">`).join('')}</div>`;
+}
+const nTitres = (n) => `${n} titre${n > 1 ? 's' : ''}`;
+
+function newPlaylist(after) {
+  const name = prompt('Nom de la playlist');
+  if (!name?.trim()) return;
+  const p = library.createPlaylist(name.trim());
+  after ? after(p) : viewPlaylists();
+}
+
+function viewPlaylists() {
+  setTitle('Playlists');
+  registry = [];
+  $('#top-action').innerHTML = `<button class="icon-btn accent" id="pl-new" aria-label="Nouvelle playlist">${I.plus}</button>`;
+  $('#pl-new').onclick = () => newPlaylist();
+  const pls = library.playlists();
+  const saved = library.saved();
+  const liked = library.liked();
+  const hist = library.history();
+  const smartRow = (href, name, tracks, sub) => `<a class="row pl-item" data-name="${esc(name.toLowerCase())}" href="${href}">${mosaicHTML(tracks)}<div class="meta"><div class="t">${esc(name)}</div><div class="s">${sub}</div></div><span class="chev">${I.chevron}</span></a>`;
+  view.innerHTML = `
+    <div class="searchbox light"><input id="pl-filter" type="search" autocomplete="off" placeholder="Rechercher dans vos playlists"></div>
+    ${saved.length ? `<div class="section pl-block"><h2><span>Enregistrés<span class="count">${saved.length}</span></span></h2><div class="carousel big">${saved.map((x) => cardHTML(x).replace('class="card ', `data-name="${esc(x.title.toLowerCase())}" class="pl-item card `)).join('')}</div></div>` : ''}
+    <div class="section pl-block">
+      ${smartRow('#/', 'Favoris', liked, nTitres(liked.length))}
+      ${smartRow('#/smart/added', 'Ajoutés récemment', liked.slice(0, 4), 'Vos derniers titres aimés')}
+      ${smartRow('#/smart/recent', 'Écoutés récemment', hist, nTitres(hist.length))}
+    </div>
+    <div class="section pl-block"><h2><span>Mes playlists<span class="count">${pls.length}</span></span></h2>
+      ${pls.length ? pls.map((p) => smartRow(`#/local/${p.id}`, p.name, p.tracks, nTitres(p.tracks.length))).join('') : `<div class="empty">Aucune playlist.<br><button class="btn primary" id="pl-new2">${I.plus}Nouvelle playlist</button></div>`}
+    </div>`;
+  $('#pl-new2') && ($('#pl-new2').onclick = () => newPlaylist());
+  $('#pl-filter').oninput = (e) => {
+    const v = e.target.value.trim().toLowerCase();
+    view.querySelectorAll('.pl-item').forEach((el) => (el.hidden = !!v && !el.dataset.name.includes(v)));
+  };
+}
+
+function viewSmart(kind) {
+  registry = [];
+  const recent = kind === 'recent';
+  setTitle(recent ? 'Écoutés récemment' : 'Ajoutés récemment');
+  const list = recent ? library.history() : library.liked();
+  if (recent && list.length) {
+    $('#top-action').innerHTML = `<button class="icon-btn accent" id="h-clear" aria-label="Effacer l’historique">${I.trash}</button>`;
+    $('#h-clear').onclick = () => confirm('Effacer tout l’historique ?') && (library.clearHistory(), viewSmart(kind));
+  }
+  view.innerHTML = list.length
+    ? `<button class="shuffle-bar" id="sm-shuffle">${I.shuffle}Lecture aléatoire</button>${listBlock(list)}`
+    : `<div class="empty">${recent ? 'Aucune écoute pour le moment.' : 'Touchez ♥ pendant la lecture pour retrouver vos titres ici.'}</div>`;
+  $('#sm-shuffle') && ($('#sm-shuffle').onclick = () => player.playList(list, 0, { shuffle: true }));
+}
+
+/* ---------- onglet Plus ---------- */
+
+function viewMenu() {
+  setTitle('Plus');
+  const row = (href, icon, label) => `<a class="menu-row" href="${href}">${icon}<span class="label">${label}</span><span class="chev">${I.chevron}</span></a>`;
+  view.innerHTML = `
+    <div class="menu-group">
+      ${row('#/backup', I.backup, 'Sauvegarde et transfert')}
+      ${row('#/settings', I.gear, 'Réglages')}
+      ${row('#/theme', I.palette, 'Thème')}
+    </div>
+    <div class="menu-group">
+      ${row('#/smart/recent', I.history, 'Historique d’écoute')}
+      ${row('#/about', I.info, 'À propos')}
+    </div>`;
+}
+
+function viewBackup() {
+  setTitle('Sauvegarde');
+  const l = library;
+  view.innerHTML = `
+    <div class="menu-note" style="margin-top:0">Vos favoris (${l.liked().length}), playlists (${l.playlists().length}), éléments enregistrés et historique sont stockés uniquement sur cet appareil. Exportez-les pour les garder ou les transférer sur un autre appareil.</div>
+    <div class="menu-group" style="margin-top:0;border-top:0">
+      <button class="menu-row" id="s-export" style="width:100%">${I.backup}<span class="label" style="text-align:left">Exporter une sauvegarde</span></button>
+      <button class="menu-row" id="s-import" style="width:100%">${I.queue}<span class="label" style="text-align:left">Importer une sauvegarde</span></button>
+    </div>`;
+  $('#s-export').onclick = () => {
+    const blob = new Blob([library.export()], { type: 'application/json' });
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'metroweb-sauvegarde.json' });
+    a.click();
+  };
+  $('#s-import').onclick = () => {
+    const inp = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/json' });
+    inp.onchange = async () => {
+      try {
+        library.import(await inp.files[0].text());
+        toast('Sauvegarde importée');
+        viewBackup();
+      } catch {
+        toast('Fichier invalide');
+      }
+    };
+    inp.click();
+  };
+}
+
+const THEMES = [
+  ['orange', 'Orange', '#ff6a13'], ['rouge', 'Rouge', '#ff3b30'], ['rose', 'Rose', '#ff2d78'], ['violet', 'Violet', '#a78bfa'],
+  ['bleu', 'Bleu', '#0a84ff'], ['turquoise', 'Turquoise', '#30c5d8'], ['vert', 'Vert', '#30d158'], ['jaune', 'Jaune', '#ffd60a'],
+];
+const themeName = () => localStorage.getItem('metroweb:theme') || 'orange';
+function applyTheme() {
+  const t = themeName();
+  if (t === 'dynamic') return lastArt ? applyAccent(lastArt) : setAccent(null);
+  const c = (THEMES.find((x) => x[0] === t) || THEMES[0])[2];
+  const r = document.documentElement.style;
+  r.setProperty('--accent', c);
+  r.setProperty('--on-accent', t === 'jaune' ? '#000' : '#fff');
+}
+
+function viewTheme() {
+  setTitle('Thème');
+  const t = themeName();
+  view.innerHTML = `
+    <div class="swatches">
+      ${THEMES.map(([k, l, c]) => `<button class="swatch ${k === t ? 'on' : ''}" data-t="${k}"><i style="background:${c}"></i>${l}</button>`).join('')}
+    </div>
+    <div class="menu-group" style="margin-top:0">
+      <button class="menu-row" data-t="dynamic" style="width:100%">${I.album}<span class="label" style="text-align:left">Dynamique (couleur de la pochette)</span>${t === 'dynamic' ? '<span style="color:var(--accent)">✓</span>' : ''}</button>
+    </div>
+    <div class="menu-note">La couleur d’accent est utilisée pour les onglets, les boutons et l’écran de lecture.</div>`;
+  view.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => {
+    localStorage.setItem('metroweb:theme', b.dataset.t);
+    applyTheme();
+    viewTheme();
+  }));
+}
+
+function viewAbout() {
+  setTitle('À propos');
+  view.innerHTML = `<div class="card-box" style="margin-top:20px">
+      <h3>Sonae</h3>
+      <p>Client YouTube Music non officiel inspiré de <a href="https://github.com/MetrolistGroup/Metrolist" style="text-decoration:underline">Metrolist</a>, distribué sous licence GPL-3.0.</p>
+      <p>${player.isNative ? 'Lecture audio native de l’iPhone (continue écran verrouillé).' : 'Lecture via le lecteur intégré de YouTube.'} Paroles synchronisées via LRCLIB.</p>
+      <p>Code source : <a href="https://github.com/itsj1/Sonae" style="text-decoration:underline">github.com/itsj1/Sonae</a></p>
+    </div>`;
 }
 
 function viewLocal(id) {
@@ -369,7 +613,7 @@ function viewLocal(id) {
   if (!p) return (view.innerHTML = '<div class="empty">Playlist introuvable</div>');
   registry = [];
   setTitle(p.name);
-  view.innerHTML = heroHTML({ title: p.name, subtitle: `${p.tracks.length} titres • ${fmt(p.tracks.reduce((a, t) => a + (t.duration || 0), 0))}`, thumb: p.tracks[0]?.thumb || 'icons/icon-512.png' }) + `
+  view.innerHTML = heroHTML({ title: p.name, subtitle: `${nTitres(p.tracks.length)} • ${fmt(p.tracks.reduce((a, t) => a + (t.duration || 0), 0))}`, mosaic: mosaicHTML(p.tracks) }) + `
     <div class="actions">
       <button class="btn primary" id="p-play">${I.play}Lecture</button>
       <button class="btn" id="p-shuffle">${I.shuffle}Aléatoire</button>
@@ -384,7 +628,7 @@ function viewLocal(id) {
     if (n?.trim()) library.renamePlaylist(id, n.trim()), viewLocal(id);
   };
   $('#p-del').onclick = () => {
-    if (confirm(`Supprimer « ${p.name} » ?`)) library.deletePlaylist(id), (location.hash = '#/library?t=playlists');
+    if (confirm(`Supprimer « ${p.name} » ?`)) library.deletePlaylist(id), (location.hash = '#/playlists');
   };
 }
 
@@ -406,11 +650,6 @@ function viewSettings() {
       ${nat ? '' : `<label class="switch"><span>Audio direct (expérimental) <small><br>Le son passe par votre proxy. Ne fonctionne pas si YouTube bloque l’hébergeur du proxy (cas de Cloudflare).</small></span> <input type="checkbox" id="s-direct" ${state.directAudio ? 'checked' : ''}></label>
       <label class="switch"><span>Garder l’écran allumé pendant la lecture <small><br>Solution la plus fiable si la musique se coupe quand le téléphone se verrouille.</small></span> <input type="checkbox" id="s-awake" ${state.keepScreenOn ? 'checked' : ''}></label>`}
     </form>
-    <div class="card-box">
-      <h3>Sauvegarde</h3>
-      <p>Vos titres aimés, playlists et historique sont stockés uniquement sur cet appareil.</p>
-      <div class="actions" style="justify-content:flex-start"><button class="btn" id="s-export">Exporter</button><button class="btn" id="s-import">Importer</button></div>
-    </div>
     ${nat ? '' : `<div class="card-box">
       <h3>Installer sur l’écran d’accueil</h3>
       <p><b>Android (Chrome)</b> : menu ⋮ → « Ajouter à l’écran d’accueil » / « Installer l’application ».</p>
@@ -418,10 +657,7 @@ function viewSettings() {
       <p><b>Ordinateur (Chrome/Edge)</b> : icône d’installation dans la barre d’adresse.</p>
       ${deferredInstall ? '<div class="actions" style="justify-content:flex-start"><button class="btn primary" id="s-install">Installer maintenant</button></div>' : ''}
     </div>`}
-    <div class="card-box">
-      <h3>À propos</h3>
-      <p>Sonae est un client non officiel inspiré de <a href="https://github.com/MetrolistGroup/Metrolist" style="text-decoration:underline">Metrolist</a>, distribué sous licence GPL-3.0. Lecture via le lecteur intégré de YouTube ; paroles synchronisées via LRCLIB.</p>
-    </div>`;
+`;
   $('#sf').onsubmit = async (e) => {
     e.preventDefault();
     if ($('#s-proxy')) settings.set('proxy', $('#s-proxy').value.trim());
@@ -440,23 +676,6 @@ function viewSettings() {
   $('#s-auto').onchange = (e) => player.setAutoplay(e.target.checked);
   $('#s-direct') && ($('#s-direct').onchange = (e) => player.setDirectAudio(e.target.checked));
   $('#s-awake') && ($('#s-awake').onchange = (e) => player.setKeepScreenOn(e.target.checked));
-  $('#s-export').onclick = () => {
-    const blob = new Blob([library.export()], { type: 'application/json' });
-    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'metroweb-sauvegarde.json' });
-    a.click();
-  };
-  $('#s-import').onclick = () => {
-    const inp = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/json' });
-    inp.onchange = async () => {
-      try {
-        library.import(await inp.files[0].text());
-        toast('Sauvegarde importée');
-      } catch {
-        toast('Fichier invalide');
-      }
-    };
-    inp.click();
-  };
   $('#s-install') && ($('#s-install').onclick = () => deferredInstall.prompt());
 }
 
@@ -503,13 +722,7 @@ function openItemSheet(item, localPlaylistId) {
 function pickPlaylist(songs) {
   const pls = library.playlists();
   sheet({ title: 'Ajouter à une playlist', subtitle: `${songs.length} titre${songs.length > 1 ? 's' : ''}` }, [
-    [I.plist, 'Nouvelle playlist…', () => {
-      const name = prompt('Nom de la playlist');
-      if (!name?.trim()) return;
-      const p = library.createPlaylist(name.trim());
-      library.addToPlaylist(p.id, songs);
-      toast(`Ajouté à « ${p.name} »`);
-    }],
+    [I.plus, 'Nouvelle playlist…', () => newPlaylist((p) => (library.addToPlaylist(p.id, songs), toast(`Ajouté à « ${p.name} »`)))],
     ...pls.map((p) => [I.album, p.name, () => toast(`${library.addToPlaylist(p.id, songs)} titre(s) ajouté(s) à « ${p.name} »`)]),
   ]);
 }
@@ -537,28 +750,53 @@ function goTo(hash) {
   location.hash = hash;
 }
 
+const TAB_OF = {
+  favorites: 'favorites', playlists: 'playlists', smart: 'playlists', local: 'playlists',
+  search: 'search', browse: 'search', more: 'search',
+  menu: 'menu', backup: 'menu', settings: 'menu', theme: 'menu', about: 'menu',
+};
+let lastTab = 'favorites';
+let curRoot = 'favorites';
+let lastLikedCount = -1;
+
 function route() {
   const [path, qs] = location.hash.slice(1).split('?');
   const params = new URLSearchParams(qs || '');
   const parts = (path || '/').split('/').filter(Boolean).map(decodeURIComponent);
-  const root = parts[0] || 'home';
-  document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === ({ home: 'home', search: 'search', library: 'library', local: 'library' }[root] || '')));
-  $('#back').hidden = ['home', 'search', 'library'].includes(root);
+  const root = parts[0] || 'favorites';
+  // Anciennes adresses de la bibliothèque.
+  if (root === 'library') {
+    const t = params.get('t');
+    return location.replace(t === 'history' ? '#/smart/recent' : t === 'playlists' || t === 'saved' ? '#/playlists' : '#/');
+  }
+  curRoot = root;
+  lastTab = TAB_OF[root] || lastTab;
+  document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === lastTab));
+  $('#back').hidden = ['favorites', 'playlists', 'search', 'menu'].includes(root);
+  $('#top-action').innerHTML = '';
+  document.body.classList.remove('no-top');
+  view.classList.remove('searching');
   window.scrollTo(0, 0);
   closeNow();
   switch (root) {
     case 'search': return viewSearch(params);
-    case 'library': return viewLibrary(params);
+    case 'playlists': return viewPlaylists();
+    case 'smart': return viewSmart(parts[1]);
+    case 'menu': return viewMenu();
+    case 'backup': return viewBackup();
+    case 'theme': return viewTheme();
+    case 'about': return viewAbout();
     case 'collection': return viewCollection(parts[1]);
     case 'artist': return viewArtist(parts[1]);
+    case 'browse':
     case 'more': return viewMore(parts[1], params);
     case 'local': return viewLocal(parts[1]);
     case 'settings': return viewSettings();
-    default: return viewHome(params);
+    default: return viewFavorites();
   }
 }
 window.addEventListener('hashchange', route);
-$('#back').onclick = () => (history.length > 1 ? history.back() : (location.hash = '#/'));
+$('#back').onclick = () => (history.length > 1 ? history.back() : (location.hash = '#/' + (lastTab === 'favorites' ? '' : lastTab)));
 
 /* ---------- mini-lecteur & écran « en cours » ---------- */
 
@@ -661,7 +899,7 @@ function updateNow() {
     $('#mini-art').src = s.thumb;
     $('#now-art').src = art;
     $('#now-bg').style.backgroundImage = `url("${art}")`;
-    applyAccent(art);
+    if (themeName() === 'dynamic') applyAccent(art);
   }
   const liked = library.isLiked(s.id);
   $('#now-like').innerHTML = liked ? I.heartOn : I.heart;
@@ -812,12 +1050,12 @@ function applyAccent(url) {
 function setAccent(h) {
   const r = document.documentElement.style;
   if (h == null) {
-    r.removeProperty('--accent');
-    r.removeProperty('--on-accent');
+    r.setProperty('--accent', THEMES[0][2]);
+    r.setProperty('--on-accent', '#fff');
     return;
   }
-  r.setProperty('--accent', `hsl(${Math.round(h * 360)} 75% 76%)`);
-  r.setProperty('--on-accent', `hsl(${Math.round(h * 360)} 60% 14%)`);
+  r.setProperty('--accent', `hsl(${Math.round(h * 360)} 85% 60%)`);
+  r.setProperty('--on-accent', '#fff');
 }
 function rgbToHsl(r, g, b) {
   r /= 255; g /= 255; b /= 255;
@@ -840,7 +1078,14 @@ player.onPlayerChange((what) => {
     if (now.querySelector('.pane-lyrics.on')) loadLyrics();
   }
 });
-onLibraryChange(() => updateNow());
+onLibraryChange(() => {
+  updateNow();
+  if (curRoot === 'favorites' && !nowOpen && library.liked().length !== lastLikedCount) {
+    const y = window.scrollY;
+    viewFavorites();
+    window.scrollTo(0, y);
+  }
+});
 
 // Raccourcis clavier sur ordinateur.
 document.addEventListener('keydown', (e) => {
@@ -871,6 +1116,7 @@ if (shared && !location.hash) {
   else location.hash = `#/search?q=${encodeURIComponent(shared)}`;
 }
 
+applyTheme();
 player.restore();
 updateNow();
 route();
