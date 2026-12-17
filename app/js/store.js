@@ -19,7 +19,7 @@ const emit = () => listeners.forEach((fn) => fn());
 const defaults = { proxy: globalThis.METROWEB_CONFIG?.proxy || '', hl: '', gl: '' };
 
 export const settings = {
-  get: (k) => read('settings', defaults)[k] ?? defaults[k],
+  get: (k) => read('settings', defaults)[k] || defaults[k],
   set(k, v) {
     const s = { ...defaults, ...read('settings', defaults), [k]: v };
     write('settings', s);
