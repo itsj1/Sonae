@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>MetroWeb</title>
+  <meta name="description" content="Lecteur YouTube Music en PWA, inspiré de Metrolist." />
+  <meta name="theme-color" content="#0f0f14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="MetroWeb" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon-192.png" type="image/png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="config.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button class="icon-btn back" id="back" aria-label="Retour" hidden>
+      <svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>
+    </button>
+    <h1 id="title">MetroWeb</h1>
+    <a class="icon-btn" href="#/settings" aria-label="Réglages">
+      <svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.4 2.7a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1L11 21h4l.4-2.7a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+    </a>
+  </header>
+
+  <main id="view" tabindex="-1"></main>
+
+  <!-- Mini-lecteur -->
+  <div class="mini" id="mini" hidden>
+    <div class="mini-progress"><div id="mini-bar"></div></div>
+    <img id="mini-art" alt="" />
+    <div class="mini-text">
+      <div class="t" id="mini-title"></div>
+      <div class="s" id="mini-sub"></div>
+    </div>
+    <button class="icon-btn" id="mini-play" aria-label="Lecture/Pause"></button>
+    <button class="icon-btn" id="mini-next" aria-label="Suivant">
+      <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6zm10-12v12h2V6z"/></svg>
+    </button>
+  </div>
+
+  <nav class="tabs">
+    <a href="#/" data-tab="home"><svg viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg><span>Accueil</span></a>
+    <a href="#/search" data-tab="search"><svg viewBox="0 0 24 24"><path d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 14 15.5l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/></svg><span>Recherche</span></a>
+    <a href="#/library" data-tab="library"><svg viewBox="0 0 24 24"><path d="M4 6H2v14a2 2 0 0 0 2 2h14v-2H4zm16-4H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-2 5h-3v5.5a2.5 2.5 0 1 1-1-2V5h4z"/></svg><span>Bibliothèque</span></a>
+  </nav>
+
+  <!-- Écran « En cours de lecture » -->
+  <section class="now" id="now" aria-hidden="true">
+    <div class="now-bg" id="now-bg"></div>
+    <div class="now-head">
+      <button class="icon-btn" id="now-close" aria-label="Fermer">
+        <svg viewBox="0 0 24 24"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>
+      </button>
+      <div class="now-tabs">
+        <button data-pane="art" class="on">Titre</button>
+        <button data-pane="queue">File</button>
+        <button data-pane="lyrics">Paroles</button>
+      </div>
+      <button class="icon-btn" id="now-more" aria-label="Plus">
+        <svg viewBox="0 0 24 24"><path d="M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>
+      </button>
+    </div>
+    <div class="now-body">
+      <div class="pane pane-art on" data-pane="art">
+        <div class="art-box">
+          <img id="now-art" alt="" />
+          <div id="yt-wrap"><div id="yt-player"></div></div>
+        </div>
+      </div>
+      <div class="pane pane-queue" data-pane="queue"><ol id="queue"></ol></div>
+      <div class="pane pane-lyrics" data-pane="lyrics"><div id="lyrics"></div></div>
+    </div>
+    <div class="now-info">
+      <div class="now-text">
+        <div class="t" id="now-title"></div>
+        <div class="s" id="now-sub"></div>
+      </div>
+      <button class="icon-btn like" id="now-like" aria-label="J'aime"></button>
+    </div>
+    <div class="seek">
+      <input type="range" id="seek" min="0" max="100" step="0.1" value="0" aria-label="Position" />
+      <div class="times"><span id="pos">0:00</span><span id="dur">0:00</span></div>
+    </div>
+    <div class="controls">
+      <button class="icon-btn" id="shuffle" aria-label="Aléatoire"><svg viewBox="0 0 24 24"><path d="M10.6 9.2 5.4 4 4 5.4l5.2 5.2zM14.5 4l2 2L4 18.6 5.4 20 18 7.5l2 2V4zm.3 9.4-1.4 1.4 3.1 3.1-2 2.1H20v-5.5l-2 2z"/></svg></button>
+      <button class="icon-btn" id="prev" aria-label="Précédent"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
+      <button class="play-big" id="play" aria-label="Lecture/Pause"></button>
+      <button class="icon-btn" id="next" aria-label="Suivant"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6zm10-12v12h2V6z"/></svg></button>
+      <button class="icon-btn" id="repeat" aria-label="Répéter"></button>
+    </div>
+  </section>
+
+  <div class="sheet-back" id="sheet-back" hidden></div>
+  <div class="sheet" id="sheet" hidden></div>
+  <div class="toast" id="toast" role="status"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

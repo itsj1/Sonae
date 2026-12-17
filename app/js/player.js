@@ -1,0 +1,323 @@
+// Lecteur : file d'attente, lecture aléatoire/répétition, radio automatique, Media Session.
+// La lecture passe par le lecteur intégré officiel de YouTube (IFrame API) : il fonctionne
+// depuis une page statique, sans résolution de flux ni contournement de signature.
+
+import * as api from './api.js';
+import { library, session } from './store.js';
+
+const listeners = new Set();
+export const onPlayerChange = (fn) => listeners.add(fn);
+const emit = (what) => listeners.forEach((fn) => fn(what));
+
+export const state = {
+  queue: [],
+  index: -1,
+  playing: false,
+  buffering: false,
+  position: 0,
+  duration: 0,
+  shuffle: false,
+  repeat: 'off', // off | all | one
+  autoplay: true, // radio infinie quand la file se termine
+  get current() {
+    return this.queue[this.index] || null;
+  },
+};
+
+let yt = null;
+let ready;
+let tick = null;
+let radioLoading = false;
+
+function loadIframeApi() {
+  if (ready) return ready;
+  ready = new Promise((resolve) => {
+    window.onYouTubeIframeAPIReady = () => {
+      yt = new YT.Player('yt-player', {
+        host: 'https://www.youtube-nocookie.com',
+        width: '100%',
+        height: '100%',
+        playerVars: { playsinline: 1, controls: 0, disablekb: 1, rel: 0, iv_load_policy: 3, modestbranding: 1, fs: 0 },
+        events: {
+          onReady: () => resolve(yt),
+          onStateChange: onStateChange,
+          onError: onError,
+        },
+      });
+    };
+    const s = document.createElement('script');
+    s.src = 'https://www.youtube.com/iframe_api';
+    document.head.appendChild(s);
+  });
+  return ready;
+}
+
+function onStateChange(e) {
+  const S = YT.PlayerState;
+  state.buffering = e.data === S.BUFFERING;
+  if (e.data === S.PLAYING) {
+    state.playing = true;
+    state.duration = yt.getDuration() || state.current?.duration || 0;
+    startTick();
+  } else if (e.data === S.PAUSED) {
+    state.playing = false;
+  } else if (e.data === S.ENDED) {
+    state.playing = false;
+    if (state.repeat === 'one') return seek(0), play();
+    next(true);
+  }
+  updateMediaSession();
+  emit('state');
+}
+
+function onError(e) {
+  // 100 : supprimée ; 101/150 : intégration interdite par l'ayant droit.
+  const msg = e.data === 101 || e.data === 150 ? 'Ce titre ne peut pas être lu hors de YouTube' : 'Lecture impossible';
+  emit({ error: `${msg} — titre suivant` });
+  setTimeout(() => next(true), 800);
+}
+
+function startTick() {
+  clearInterval(tick);
+  tick = setInterval(() => {
+    if (!yt?.getCurrentTime) return;
+    state.position = yt.getCurrentTime() || 0;
+    state.duration = yt.getDuration() || state.duration;
+    emit('time');
+    if ('setPositionState' in (navigator.mediaSession || {}) && state.duration) {
+      try {
+        navigator.mediaSession.setPositionState({ duration: state.duration, position: Math.min(state.position, state.duration), playbackRate: 1 });
+      } catch {}
+    }
+    if (Math.floor(state.position) % 5 === 0) persist();
+  }, 500);
+}
+
+function persist() {
+  session.save({ queue: state.queue.slice(0, 500), index: state.index, position: state.position, shuffle: state.shuffle, repeat: state.repeat, autoplay: state.autoplay });
+}
+
+async function loadCurrent(autoplay = true, start = 0) {
+  const song = state.current;
+  if (!song) return;
+  state.position = start;
+  state.duration = song.duration || 0;
+  state.buffering = true;
+  emit('track');
+  updateMediaSession();
+  const p = await loadIframeApi();
+  if (autoplay) p.loadVideoById({ videoId: song.id, startSeconds: start });
+  else p.cueVideoById({ videoId: song.id, startSeconds: start });
+  library.pushHistory(song);
+  persist();
+  if (state.autoplay && state.index >= state.queue.length - 2) extendWithRadio();
+}
+
+async function extendWithRadio() {
+  const seed = state.current;
+  if (!seed || radioLoading) return;
+  radioLoading = true;
+  try {
+    const { items } = await api.radio(seed.id);
+    // La radio commence par le titre de départ : on complète ses métadonnées (lien partagé, etc.).
+    const self = items.find((s) => s.id === seed.id);
+    if (self) {
+      Object.assign(seed, { ...self, album: seed.album || self.album });
+      emit('track-meta');
+    }
+    const known = new Set(state.queue.map((s) => s.id));
+    const add = items.filter((s) => !known.has(s.id));
+    if (add.length) {
+      state.queue.push(...add);
+      emit('queue');
+      persist();
+    }
+  } catch (e) {
+    console.warn('radio', e);
+  } finally {
+    radioLoading = false;
+  }
+}
+
+/* ---------- commandes ---------- */
+
+export function playList(songs, start = 0, { shuffle = false } = {}) {
+  const list = songs.filter((s) => s.type === 'song');
+  if (!list.length) return;
+  let queue = [...list];
+  let index = Math.max(0, list.indexOf(songs[start]) >= 0 ? list.indexOf(songs[start]) : start);
+  if (shuffle) {
+    queue = shuffled(queue);
+    index = 0;
+  }
+  state.queue = queue;
+  state.index = index;
+  state.shuffle = shuffle;
+  emit('queue');
+  loadCurrent(true);
+}
+
+/** Lance un titre seul, suivi d'une radio générée par YouTube Music (comme Metrolist). */
+export function playRadio(song) {
+  state.queue = [song];
+  state.index = 0;
+  emit('queue');
+  loadCurrent(true);
+  extendWithRadio();
+}
+
+export function playNext(songs) {
+  const list = [].concat(songs).filter((s) => s.type === 'song');
+  if (!state.current) return playList(list);
+  state.queue.splice(state.index + 1, 0, ...list);
+  emit('queue');
+  persist();
+}
+
+export function addToQueue(songs) {
+  const list = [].concat(songs).filter((s) => s.type === 'song');
+  if (!state.current) return playList(list);
+  state.queue.push(...list);
+  emit('queue');
+  persist();
+}
+
+export function jump(i) {
+  if (i < 0 || i >= state.queue.length) return;
+  state.index = i;
+  loadCurrent(true);
+}
+
+export function removeAt(i) {
+  if (i === state.index) return;
+  state.queue.splice(i, 1);
+  if (i < state.index) state.index--;
+  emit('queue');
+  persist();
+}
+
+export function move(from, to) {
+  const [s] = state.queue.splice(from, 1);
+  state.queue.splice(to, 0, s);
+  if (state.index === from) state.index = to;
+  else if (from < state.index && to >= state.index) state.index--;
+  else if (from > state.index && to <= state.index) state.index++;
+  emit('queue');
+  persist();
+}
+
+export function play() {
+  if (!state.current) return;
+  if (!yt) return loadCurrent(true, state.position);
+  yt.playVideo();
+}
+export function pause() {
+  yt?.pauseVideo();
+}
+export function toggle() {
+  state.playing ? pause() : play();
+}
+export function seek(sec) {
+  state.position = sec;
+  yt?.seekTo(sec, true);
+  emit('time');
+}
+
+export function next(auto = false) {
+  if (state.index < state.queue.length - 1) {
+    state.index++;
+    loadCurrent(true);
+  } else if (state.repeat === 'all' && state.queue.length) {
+    state.index = 0;
+    loadCurrent(true);
+  } else if (!auto) {
+    extendWithRadio().then(() => state.index < state.queue.length - 1 && next());
+  }
+}
+
+export function prev() {
+  if (state.position > 4) return seek(0);
+  if (state.index > 0) {
+    state.index--;
+    loadCurrent(true);
+  } else seek(0);
+}
+
+function shuffled(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+export function toggleShuffle() {
+  state.shuffle = !state.shuffle;
+  if (state.shuffle && state.current) {
+    const cur = state.current;
+    const rest = shuffled(state.queue.filter((_, i) => i !== state.index));
+    state.queue = [cur, ...rest];
+    state.index = 0;
+  }
+  emit('queue');
+  persist();
+}
+
+export function cycleRepeat() {
+  state.repeat = { off: 'all', all: 'one', one: 'off' }[state.repeat];
+  emit('state');
+  persist();
+}
+
+export function setVolume(v) {
+  yt?.setVolume(v);
+}
+
+/* ---------- Media Session (écran verrouillé, casque, notification) ---------- */
+
+function updateMediaSession() {
+  if (!('mediaSession' in navigator)) return;
+  const s = state.current;
+  if (!s) return;
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: s.title,
+    artist: s.artists?.map((a) => a.name).join(', ') || s.subtitle || '',
+    album: s.album?.name || '',
+    artwork: s.thumb ? [{ src: s.thumb.replace(/=w\d+-h\d+/, '=w512-h512'), sizes: '512x512' }] : [],
+  });
+  navigator.mediaSession.playbackState = state.playing ? 'playing' : 'paused';
+}
+
+if ('mediaSession' in navigator) {
+  const ms = navigator.mediaSession;
+  const h = (a, f) => {
+    try {
+      ms.setActionHandler(a, f);
+    } catch {}
+  };
+  h('play', play);
+  h('pause', pause);
+  h('nexttrack', () => next());
+  h('previoustrack', prev);
+  h('seekto', (d) => seek(d.seekTime));
+  h('seekforward', () => seek(state.position + 10));
+  h('seekbackward', () => seek(Math.max(0, state.position - 10)));
+}
+
+/* ---------- restauration de la session précédente ---------- */
+
+export function restore() {
+  const s = session.load();
+  if (!s?.queue?.length) return;
+  Object.assign(state, { queue: s.queue, index: Math.min(s.index, s.queue.length - 1), shuffle: !!s.shuffle, repeat: s.repeat || 'off', autoplay: s.autoplay !== false, position: s.position || 0 });
+  state.duration = state.current?.duration || 0;
+  emit('queue');
+  emit('track');
+  loadIframeApi().then((p) => p.cueVideoById({ videoId: state.current.id, startSeconds: state.position }));
+}
+
+export function setAutoplay(v) {
+  state.autoplay = v;
+  persist();
+}

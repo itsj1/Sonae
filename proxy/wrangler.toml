@@ -1,0 +1,7 @@
+name = "metroweb-proxy"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# Décommentez et mettez l'adresse de votre PWA pour réserver le proxy à votre site :
+# [vars]
+# ALLOWED_ORIGIN = "https://votre-pseudo.github.io"
