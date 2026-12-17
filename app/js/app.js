@@ -29,6 +29,7 @@ const I = {
   video: '<svg viewBox="0 0 24 24"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11z"/></svg>',
   history: '<svg viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l4 4 4-4H6a7 7 0 1 1 2 4.9l-1.4 1.4A9 9 0 1 0 13 3zm-1 5v5l4.3 2.5.7-1.2-3.5-2.1V8z"/></svg>',
   drag: '<svg viewBox="0 0 24 24"><path d="M3 15h18v-2H3zm0 4h18v-2H3zm0-8h18V9H3zm0-6v2h18V5z"/></svg>',
+  search: '<svg viewBox="0 0 24 24"><path d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 14 15.5l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/></svg>',
   chevron: '<svg viewBox="0 0 24 24"><path d="M8.6 16.6 13.2 12 8.6 7.4 10 6l6 6-6 6z"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>',
   note: '<svg viewBox="0 0 24 24"><path d="M12 3v10.6A4 4 0 1 0 14 17V7h4V3z"/></svg>',
@@ -409,6 +410,8 @@ function viewFavorites() {
   if (sort === 'az') liked = [...liked].sort((a, b) => a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' }));
   $('#top-action').innerHTML = `<button class="icon-btn accent" id="fav-play" aria-label="Tout lire">${I.play}</button>`;
   $('#fav-play').onclick = () => player.playList(liked, 0);
+  $('#top-left').innerHTML = `<button class="icon-btn accent" id="fav-search" aria-label="Rechercher dans les favoris">${I.search}</button>`;
+  $('#fav-search').onclick = () => openFavSearch(sort);
   // Mêmes index de registre pour la liste (data-list) et les lignes.
   const ids = liked.map((x) => reg(x));
   registry.length -= ids.length;
@@ -429,7 +432,7 @@ function viewFavorites() {
   view.innerHTML = `
     <button class="shuffle-bar" id="fav-shuffle">${I.shuffle}Lecture aléatoire</button>
     <div class="sort-toggle"><button data-sort="az" class="${sort === 'az' ? 'on' : ''}">A–Z</button><button data-sort="recent" class="${sort === 'recent' ? 'on' : ''}">Ajoutés récemment</button></div>
-    <div class="${sort === 'az' ? 'with-index' : ''}" data-list='${JSON.stringify(ids)}'>${rows}</div>
+    <div class="compact ${sort === 'az' ? 'with-index' : ''}" id="fav-list" data-list='${JSON.stringify(ids)}'>${rows}</div>
     ${sort === 'az' ? `<div class="az-index" id="az">${LETTERS.map((l) => `<span data-l="${l}">${l}</span>`).join('')}</div>` : ''}`;
   $('#fav-shuffle').onclick = () => player.playList(liked, 0, { shuffle: true });
   view.querySelector('.sort-toggle').onclick = (e) => {
@@ -460,6 +463,44 @@ function viewFavorites() {
       az.addEventListener('pointerup', () => az.removeEventListener('pointermove', mv), { once: true });
     });
   }
+}
+
+// Recherche dans les favoris : champ dans la barre du haut, filtre instantané.
+const fold = (t = '') => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function openFavSearch(sort) {
+  const bar = $('.topbar');
+  if ($('#top-q')) return $('#top-q').focus();
+  bar.classList.add('top-search');
+  $('#title').insertAdjacentHTML('afterend', '<input id="top-q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Rechercher dans les favoris">');
+  $('#top-action').innerHTML = '<button class="btn ghost" id="fav-cancel">Annuler</button>';
+  const input = $('#top-q');
+  const list = $('#fav-list');
+  const az = $('#az');
+  list.insertAdjacentHTML('afterend', '<div class="empty" id="fav-none" hidden>Aucun favori ne correspond.</div>');
+  input.oninput = () => {
+    const q = fold(input.value.trim());
+    let shown = 0;
+    list.querySelectorAll('.row.song').forEach((r) => {
+      const it = registry[+r.dataset.i];
+      const ok = !q || fold(`${it.title} ${artistLine(it)}`).includes(q);
+      r.hidden = !ok;
+      shown += ok;
+    });
+    list.querySelectorAll('.letter-head').forEach((h) => (h.hidden = !!q));
+    if (az) az.hidden = !!q;
+    $('#fav-none').hidden = shown > 0;
+    window.scrollTo(0, 0);
+  };
+  input.onkeydown = (e) => e.key === 'Enter' && input.blur();
+  $('#fav-cancel').onclick = () => {
+    closeTopSearch();
+    viewFavorites();
+  };
+  input.focus();
+}
+function closeTopSearch() {
+  $('.topbar').classList.remove('top-search');
+  $('#top-q')?.remove();
 }
 
 function mosaicHTML(tracks) {
@@ -773,7 +814,9 @@ function route() {
   lastTab = TAB_OF[root] || lastTab;
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === lastTab));
   $('#back').hidden = ['favorites', 'playlists', 'search', 'menu'].includes(root);
+  closeTopSearch();
   $('#top-action').innerHTML = '';
+  $('#top-left').innerHTML = '';
   document.body.classList.remove('no-top');
   view.classList.remove('searching');
   window.scrollTo(0, 0);
@@ -1080,7 +1123,7 @@ player.onPlayerChange((what) => {
 });
 onLibraryChange(() => {
   updateNow();
-  if (curRoot === 'favorites' && !nowOpen && library.liked().length !== lastLikedCount) {
+  if (curRoot === 'favorites' && !nowOpen && !$('#top-q') && library.liked().length !== lastLikedCount) {
     const y = window.scrollY;
     viewFavorites();
     window.scrollTo(0, y);

@@ -13,7 +13,7 @@
   --on-accent: #fff;
   --accent-soft: color-mix(in srgb, var(--accent) 24%, #000);
   --radius: 12px;
-  --nav-h: 64px;
+  --nav-h: 52px;
   --mini-h: 62px;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
@@ -21,7 +21,8 @@
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; }
+html { height: 100%; }
+body { margin: 0; min-height: 100%; }
 body {
   background: var(--bg);
   color: var(--text);
@@ -65,14 +66,14 @@ main {
 /* ---------- onglets du bas ---------- */
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
-  height: calc(var(--nav-h) + var(--safe-b)); padding: 4px 6px var(--safe-b);
+  height: calc(var(--nav-h) + var(--safe-b)); padding: 3px 6px var(--safe-b);
   display: flex; gap: 4px; background: var(--bar);
 }
 .tabs a {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-  font-size: 12px; font-weight: 600; color: var(--muted); border-radius: 12px; margin: 2px 0 4px;
+  font-size: 11px; font-weight: 600; color: var(--muted); border-radius: 10px; margin: 1px 0 3px; gap: 2px;
 }
-.tabs a svg { width: 30px; height: 30px; }
+.tabs a svg { width: 24px; height: 24px; }
 .tabs a.on { color: var(--accent); background: var(--accent-soft); }
 
 /* ---------- mini-lecteur ---------- */
@@ -140,18 +141,44 @@ main {
 .sort-toggle button { font-size: 14px; color: var(--muted); padding: 5px 14px; border-radius: 99px; }
 .sort-toggle button.on { background: var(--surface-2); color: var(--text); }
 .letter-head {
-  background: var(--bar); color: var(--text); font-weight: 700; font-size: 20px;
-  padding: 6px 18px; position: sticky; top: calc(56px + var(--safe-t)); z-index: 2;
+  background: var(--bar); color: var(--text); font-weight: 700; font-size: 15px; line-height: 1.2;
+  padding: 4px 16px; position: sticky; top: calc(56px + var(--safe-t)); z-index: 2;
 }
 .az-index {
   position: fixed; right: 2px; z-index: 15;
-  top: calc(56px + var(--safe-t) + 70px); bottom: calc(var(--nav-h) + var(--mini-h) + var(--safe-b) + 16px);
-  display: flex; flex-direction: column; justify-content: center; align-items: center;
-  width: 26px; border-radius: 13px; background: rgba(28,28,30,.7);
+  /* Cadre ajusté aux lettres, centré dans l'espace entre la barre du haut et le bas de l'écran. */
+  top: calc(56px + var(--safe-t) + (100vh - 56px - var(--safe-t) - var(--nav-h) - var(--mini-h) - var(--safe-b)) / 2);
+  top: calc(56px + var(--safe-t) + (100dvh - 56px - var(--safe-t) - var(--nav-h) - var(--mini-h) - var(--safe-b)) / 2);
+  transform: translateY(-50%);
+  display: flex; flex-direction: column; align-items: center;
+  width: 22px; padding: 5px 0; border-radius: 11px; background: rgba(44,44,46,.85);
   touch-action: none; user-select: none; -webkit-user-select: none;
 }
-.az-index span { color: var(--accent); font-size: 12px; font-weight: 700; line-height: 1; padding: 2px 0; flex: 0 1 auto; }
-.with-index .row { padding-right: 30px; }
+.az-index span { color: var(--accent); font-size: 11px; font-weight: 700; line-height: 1; padding: 1.5px 0; }
+.with-index .row { padding-right: 26px; }
+
+/* Liste compacte (favoris) */
+.compact .row { min-height: 60px; gap: 12px; padding-left: 14px; }
+.compact .row img { width: 44px; height: 44px; border-radius: 5px; }
+.compact .row::after { left: 70px; }
+.compact .row .t { font-size: 16px; }
+.compact .row .s { font-size: 13px; }
+.compact .row .dur { font-size: 13px; }
+.compact .row .icon-btn { width: 36px; height: 36px; }
+.shuffle-bar { height: 50px; font-size: 18px; }
+.shuffle-bar svg { width: 22px; height: 22px; }
+.sort-toggle { padding: 7px 0; }
+
+/* Recherche dans la barre du haut (favoris) */
+.topbar.top-search h1 { display: none; }
+#top-q {
+  width: 100%; min-width: 0; padding: 9px 12px 9px 36px; border: 0; outline: none; border-radius: 10px;
+  background: var(--surface-2) url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%238e8e93"><path d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 14 15.5l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/></svg>') 10px center / 20px no-repeat;
+  color: var(--text); font-size: 16px;
+}
+.topbar .btn.ghost { padding: 8px 6px; font-size: 16px; }
+.topbar.top-search { grid-template-columns: 1fr auto; gap: 6px; padding-left: 12px; }
+.topbar.top-search .top-side:first-child { display: none; }
 
 /* ---------- sections, carrousels, cartes ---------- */
 .section { margin: 22px 0 6px; }
@@ -380,3 +407,4 @@ code { background: var(--surface-2); padding: 1px 6px; border-radius: 5px; font-
 .searching .searchbox.on-hero input { background-color: var(--surface-2); }
 .searching:has(#sug:not([hidden])) #results { display: none; }
 .empty .big-icon { display: block; }
+#fav-search svg { width: 26px; height: 26px; }
