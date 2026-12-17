@@ -15,24 +15,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Nouvelle version du cache hors ligne à chaque déploiement.
       - run: sed -i "s/metroweb-v1/metroweb-${GITHUB_SHA::8}/" app/sw.js
-      # Optionnel : définissez la variable de dépôt PROXY_URL (Settings → Secrets and variables → Actions → Variables).
+      # Optionnel : variable de dépôt PROXY_URL (Settings → Secrets and variables → Actions → Variables).
       - if: ${{ vars.PROXY_URL != '' }}
         env:
           PROXY_URL: ${{ vars.PROXY_URL }}
         run: |
           sed -i "s#proxy: ''#proxy: '${PROXY_URL}'#" app/config.js
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: app
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
