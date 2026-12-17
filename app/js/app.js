@@ -455,7 +455,10 @@ function viewFavorites() {
       lastL = l;
       const head = document.getElementById('sec-' + (l === '#' ? 'num' : l));
       if (!head) return;
-      window.scrollTo(0, head.getBoundingClientRect().top + window.scrollY - $('.topbar').offsetHeight);
+      // Les bandeaux de lettre sont « collants » : une fois dépassés, leur position affichée est fausse.
+      // On se repère donc sur le premier titre qui suit le bandeau.
+      const row = head.nextElementSibling;
+      window.scrollTo(0, row.getBoundingClientRect().top + window.scrollY - head.offsetHeight - $('.topbar').offsetHeight);
     };
     // Écran tactile : on bloque le défilement et la sélection de texte pendant le geste.
     az.addEventListener('touchstart', (e) => { e.preventDefault(); lastL = null; jump(e.touches[0].clientY); }, { passive: false });
