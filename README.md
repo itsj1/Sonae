@@ -58,6 +58,23 @@ Au choix :
 - **iPhone/iPad (Safari)** : bouton **Partager** → **Sur l'écran d'accueil**.
 - **Ordinateur (Chrome/Edge)** : icône d'installation à droite de la barre d'adresse.
 
+## App iPhone (IPA, à installer avec AltStore)
+
+Le dossier `ios/` contient une petite app native qui affiche l'interface Sonae et confie la lecture
+au lecteur audio de l'iPhone : **la musique continue écran verrouillé**, avec les commandes sur l'écran
+de verrouillage. L'iPhone contacte YouTube Music lui-même : aucun proxy n'est nécessaire.
+
+- À chaque modification de `ios/`, le workflow « Construire l'app iPhone (IPA) » compile l'app sur un Mac
+  de GitHub et publie `Sonae.ipa` dans la version
+  [sonae-ios](https://github.com/itsj1/Sonae/releases/tag/sonae-ios) (relançable depuis l'onglet Actions).
+- Installation : ouvrez sur l'iPhone
+  <https://github.com/itsj1/Sonae/releases/download/sonae-ios/Sonae.ipa>, puis Partager → AltStore
+  (ou, dans AltStore, « My Apps » → « + » et choisissez le fichier).
+- Avec un identifiant Apple gratuit, l'app expire au bout de 7 jours : AltStore la renouvelle
+  automatiquement quand AltServer tourne sur votre ordinateur sur le même Wi-Fi.
+- L'interface est chargée depuis GitHub Pages : les modifications du dossier `app/` arrivent dans l'app
+  sans réinstaller l'IPA.
+
 ## Développement local
 
 ```bash
