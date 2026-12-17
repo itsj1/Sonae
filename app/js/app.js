@@ -896,6 +896,7 @@ $('#mini').onclick = (e) => {
 };
 $('#mini-play').onclick = () => player.toggle();
 $('#mini-next').onclick = () => player.next();
+$('#mini-prev').onclick = () => player.prev();
 $('#now-close').onclick = () => (history.state?.now ? history.back() : closeNow());
 $('#play').onclick = () => player.toggle();
 $('#next').onclick = () => player.next();

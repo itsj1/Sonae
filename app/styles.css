@@ -422,3 +422,4 @@ code { background: var(--surface-2); padding: 1px 6px; border-radius: 5px; font-
 /* Barre de recherche des favoris (cachée au-dessus de la liste) */
 .fav-searchbar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: var(--bg); }
 .fav-searchbar .btn.ghost { padding: 8px 4px; font-size: 16px; }
+.mini .icon-btn { width: 40px; height: 40px; }
