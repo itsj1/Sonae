@@ -19,6 +19,7 @@ export const state = {
   shuffle: false,
   repeat: 'off', // off | all | one
   autoplay: true, // radio infinie quand la file se termine
+  keepScreenOn: !!localStorage.getItem('metroweb:keepScreenOn'),
   get current() {
     return this.queue[this.index] || null;
   },
@@ -28,6 +29,14 @@ let yt = null;
 let ready;
 let tick = null;
 let radioLoading = false;
+let userPaused = false;
+let lastResume = 0;
+let hiddenAt = 0;
+let lastLoad = 0;
+// Relance automatique seulement juste après le verrouillage ou un changement de titre,
+// pour ne pas relancer la musique si on débranche ses écouteurs, par exemple.
+const autoResumeWindow = () => Date.now() - hiddenAt < 5000 || Date.now() - lastLoad < 10000;
+document.addEventListener('visibilitychange', () => document.hidden && (hiddenAt = Date.now()));
 
 function loadIframeApi() {
   if (ready) return ready;
@@ -57,10 +66,22 @@ function onStateChange(e) {
   state.buffering = e.data === S.BUFFERING;
   if (e.data === S.PLAYING) {
     state.playing = true;
+    keepAwake();
     state.duration = yt.getDuration() || state.current?.duration || 0;
     startTick();
   } else if (e.data === S.PAUSED) {
+    // Le navigateur met en pause le lecteur intégré quand l'écran se verrouille :
+    // si ce n'est pas l'utilisateur qui a demandé la pause, on relance aussitôt.
+    if (document.hidden && !userPaused && autoResumeWindow() && Date.now() - lastResume > 1500) {
+      lastResume = Date.now();
+      setTimeout(() => !userPaused && yt.playVideo(), 300);
+      return;
+    }
     state.playing = false;
+  } else if (e.data === S.CUED && document.hidden && !userPaused && Date.now() - lastLoad < 10000) {
+    // Titre suivant chargé en arrière-plan mais pas démarré : on le lance.
+    yt.playVideo();
+    return;
   } else if (e.data === S.ENDED) {
     state.playing = false;
     if (state.repeat === 'one') return seek(0), play();
@@ -106,6 +127,8 @@ async function loadCurrent(autoplay = true, start = 0) {
   emit('track');
   updateMediaSession();
   const p = await loadIframeApi();
+  lastLoad = Date.now();
+  if (autoplay) userPaused = false;
   if (autoplay) p.loadVideoById({ videoId: song.id, startSeconds: start });
   else p.cueVideoById({ videoId: song.id, startSeconds: start });
   library.pushHistory(song);
@@ -207,11 +230,13 @@ export function move(from, to) {
 }
 
 export function play() {
+  userPaused = false;
   if (!state.current) return;
   if (!yt) return loadCurrent(true, state.position);
   yt.playVideo();
 }
 export function pause() {
+  userPaused = true;
   yt?.pauseVideo();
 }
 export function toggle() {
@@ -320,4 +345,30 @@ export function restore() {
 export function setAutoplay(v) {
   state.autoplay = v;
   persist();
+}
+
+/* ---------- garder l'écran allumé pendant la lecture (option) ---------- */
+
+let wakeLock = null;
+async function keepAwake() {
+  if (!state.keepScreenOn || !('wakeLock' in navigator) || wakeLock || document.hidden) return;
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release', () => (wakeLock = null));
+  } catch {}
+}
+function releaseAwake() {
+  wakeLock?.release();
+  wakeLock = null;
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && state.playing) keepAwake();
+  // De retour sur l'app : si la lecture a été coupée malgré tout, on reprend.
+  if (!document.hidden && !userPaused && state.current && yt?.getPlayerState?.() === YT.PlayerState.PAUSED) yt.playVideo();
+});
+
+export function setKeepScreenOn(v) {
+  state.keepScreenOn = v;
+  localStorage.setItem('metroweb:keepScreenOn', v ? '1' : '');
+  v && state.playing ? keepAwake() : releaseAwake();
 }
