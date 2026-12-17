@@ -26,7 +26,10 @@ jobs:
       - run: sed -i "s/metroweb-v1/metroweb-${GITHUB_SHA::8}/" app/sw.js
       # Optionnel : définissez la variable de dépôt PROXY_URL (Settings → Secrets and variables → Actions → Variables).
       - if: ${{ vars.PROXY_URL != '' }}
-        run: sed -i "s#proxy: ''#proxy: '${{ vars.PROXY_URL }}'#" app/config.js
+        env:
+          PROXY_URL: ${{ vars.PROXY_URL }}
+        run: |
+          sed -i "s#proxy: ''#proxy: '${PROXY_URL}'#" app/config.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
