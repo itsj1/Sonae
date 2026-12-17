@@ -72,7 +72,7 @@ function rowHTML(item, { num, showThumb = true, extra = '' } = {}) {
   const i = reg(item);
   const playing = item.type === 'song' && state.current?.id === item.id ? ' playing' : '';
   const sub = item.type === 'song' ? artistLine(item) : item.subtitle;
-  return `<div class="row ${item.type}${playing}" data-i="${i}">
+  return `<div class="row ${item.type}${playing}${num != null ? ' numbered' : ''}" data-i="${i}">
     ${num != null ? `<span class="num">${num}</span>` : ''}
     ${showThumb ? `<img loading="lazy" src="${esc(item.thumb)}" alt="">` : ''}
     <div class="meta"><div class="t">${esc(item.title)}</div><div class="s">${esc(sub)}</div></div>
@@ -232,6 +232,7 @@ async function viewSearch(params) {
     view.classList.toggle('searching', on || !!q);
     $('#cancel').hidden = !(on || q);
     sug.hidden = !on;
+    view.classList.toggle('suggesting', on);
   };
   $('#sf').onsubmit = (e) => {
     e.preventDefault();
@@ -461,8 +462,13 @@ function viewFavorites() {
       window.scrollTo(0, row.getBoundingClientRect().top + window.scrollY - head.offsetHeight - $('.topbar').offsetHeight);
     };
     // Écran tactile : on bloque le défilement et la sélection de texte pendant le geste.
-    az.addEventListener('touchstart', (e) => { e.preventDefault(); lastL = null; jump(e.touches[0].clientY); }, { passive: false });
-    az.addEventListener('touchmove', (e) => { e.preventDefault(); jump(e.touches[0].clientY); }, { passive: false });
+    let pendingY = null;
+    const queue = (y) => {
+      if (pendingY == null) requestAnimationFrame(() => { jump(pendingY); pendingY = null; });
+      pendingY = y;
+    };
+    az.addEventListener('touchstart', (e) => { e.preventDefault(); lastL = null; queue(e.touches[0].clientY); }, { passive: false });
+    az.addEventListener('touchmove', (e) => { e.preventDefault(); queue(e.touches[0].clientY); }, { passive: false });
     // Souris (ordinateur).
     az.addEventListener('mousedown', (e) => {
       e.preventDefault();
@@ -499,9 +505,16 @@ function setupFavSearch() {
     if (q) window.scrollTo(0, 0);
   };
   input.oninput = filter;
-  input.onfocus = () => (cancel.hidden = false);
-  input.onblur = () => (cancel.hidden = !input.value);
-  input.onkeydown = (e) => e.key === 'Enter' && input.blur();
+  input.onfocus = () => {
+    cancel.hidden = false;
+  };
+  input.onblur = () => {
+    cancel.hidden = !input.value;
+  };
+  // Attention : un gestionnaire « on… » qui renvoie false annule l'événement (ici, chaque touche tapée).
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter') input.blur();
+  };
   cancel.onpointerdown = (e) => e.preventDefault();
   cancel.onclick = () => {
     input.value = '';
@@ -831,7 +844,7 @@ function route() {
   $('#top-action').innerHTML = '';
   $('#top-left').innerHTML = '';
   document.body.classList.remove('no-top');
-  view.classList.remove('searching');
+  view.classList.remove('searching', 'suggesting');
   window.scrollTo(0, 0);
   closeNow();
   switch (root) {
