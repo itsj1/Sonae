@@ -30,6 +30,60 @@ export const state = {
   },
 };
 
+/* ---------- moteur « natif » (app iPhone Sonae) ----------
+   Dans l'app Sonae, la lecture est confiée à l'iPhone (AVPlayer) : elle continue écran
+   verrouillé et l'app passe seule au titre suivant, même quand la page est en pause. */
+
+const bridge = globalThis.webkit?.messageHandlers?.sonae;
+export const isNative = !!bridge;
+const nativeCall = (msg) => Promise.resolve(bridge.postMessage(msg)).catch((e) => console.warn('natif', e));
+const forNative = (s) => ({
+  id: s.id,
+  title: s.title || '',
+  artist: s.artists?.map((a) => a.name).join(', ') || s.subtitle || '',
+  album: s.album?.name || '',
+  thumb: (s.thumb || '').replace(/=w\d+-h\d+/, '=w544-h544'),
+  duration: s.duration || 0,
+});
+function syncQueue() {
+  if (isNative) nativeCall({ cmd: 'updateQueue', items: state.queue.map(forNative), index: state.index });
+}
+
+globalThis.__sonaeEvent = (e) => {
+  switch (e.type) {
+    case 'state':
+      state.playing = e.playing;
+      state.buffering = e.buffering;
+      emit('state');
+      break;
+    case 'time':
+      state.position = e.position || 0;
+      if (e.duration) state.duration = e.duration;
+      emit('time');
+      break;
+    case 'track':
+      // L'iPhone est passé seul à un autre titre (fin de titre, écran verrouillé…).
+      if (e.index !== state.index && state.queue[e.index]) {
+        state.index = e.index;
+        state.position = 0;
+        state.duration = state.current.duration || 0;
+        library.pushHistory(state.current);
+        emit('track');
+        persist();
+        if (state.autoplay && state.index >= state.queue.length - 3) extendWithRadio();
+      }
+      break;
+    case 'error':
+      emit({ error: e.message || 'Lecture impossible — titre suivant' });
+      break;
+    case 'queueEnd':
+      state.playing = false;
+      emit('state');
+      if (state.autoplay) extendWithRadio().then(() => state.index < state.queue.length - 1 && next(true));
+      break;
+  }
+};
+
 let yt = null;
 let ready;
 let tick = null;
@@ -228,6 +282,12 @@ async function loadCurrent(autoplay = true, start = 0) {
   persist();
   if (state.autoplay && state.index >= state.queue.length - 2) extendWithRadio();
 
+  if (isNative) {
+    state.engine = 'native';
+    nativeCall({ cmd: 'load', items: state.queue.map(forNative), index: state.index, start, play: autoplay, repeat: state.repeat });
+    return;
+  }
+
   const src = state.directAudio && audioUrl(song.id);
   if (src) {
     // Pas d'« await » avant audio.play() : sur iPhone, la lecture doit partir du geste de l'utilisateur.
@@ -276,6 +336,7 @@ async function extendWithRadio() {
       state.queue.push(...add);
       emit('queue');
       persist();
+      syncQueue();
     }
   } catch (e) {
     console.warn('radio', e);
@@ -317,6 +378,7 @@ export function playNext(songs) {
   state.queue.splice(state.index + 1, 0, ...list);
   emit('queue');
   persist();
+  syncQueue();
 }
 
 export function addToQueue(songs) {
@@ -325,6 +387,7 @@ export function addToQueue(songs) {
   state.queue.push(...list);
   emit('queue');
   persist();
+  syncQueue();
 }
 
 export function jump(i) {
@@ -339,6 +402,7 @@ export function removeAt(i) {
   if (i < state.index) state.index--;
   emit('queue');
   persist();
+  syncQueue();
 }
 
 export function move(from, to) {
@@ -349,11 +413,13 @@ export function move(from, to) {
   else if (from > state.index && to <= state.index) state.index++;
   emit('queue');
   persist();
+  syncQueue();
 }
 
 export function play() {
   userPaused = false;
   if (!state.current) return;
+  if (isNative) return void nativeCall({ cmd: 'play' });
   if (isAudio()) {
     if (!audio.getAttribute('data-id')) return loadCurrent(true, state.position);
     audio.play().catch(() => {});
@@ -364,6 +430,7 @@ export function play() {
 }
 export function pause() {
   userPaused = true;
+  if (isNative) return void nativeCall({ cmd: 'pause' });
   if (isAudio()) audio.pause();
   else yt?.pauseVideo();
 }
@@ -372,7 +439,8 @@ export function toggle() {
 }
 export function seek(sec) {
   state.position = sec;
-  if (isAudio()) {
+  if (isNative) nativeCall({ cmd: 'seek', time: sec });
+  else if (isAudio()) {
     if (audio.readyState > 0) audio.currentTime = sec;
     else pendingSeek = sec;
   } else yt?.seekTo(sec, true);
@@ -418,10 +486,12 @@ export function toggleShuffle() {
   }
   emit('queue');
   persist();
+  syncQueue();
 }
 
 export function cycleRepeat() {
   state.repeat = { off: 'all', all: 'one', one: 'off' }[state.repeat];
+  if (isNative) nativeCall({ cmd: 'repeat', mode: state.repeat });
   emit('state');
   persist();
 }
@@ -439,7 +509,7 @@ export function setDirectAudio(v) {
 /* ---------- Media Session (écran verrouillé, casque, notification) ---------- */
 
 function updateMediaSession() {
-  if (!('mediaSession' in navigator)) return;
+  if (isNative || !('mediaSession' in navigator)) return;
   const s = state.current;
   if (!s) return;
   navigator.mediaSession.metadata = new MediaMetadata({

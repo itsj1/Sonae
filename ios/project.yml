@@ -1,0 +1,44 @@
+# Projet Xcode de l'app iPhone Sonae, généré par XcodeGen (voir .github/workflows/ios.yml).
+name: Sonae
+options:
+  bundleIdPrefix: io.github.itsj1
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  Sonae:
+    type: application
+    platform: iOS
+    sources:
+      - Sonae
+    info:
+      path: Sonae/Info.plist
+      properties:
+        CFBundleDisplayName: Sonae
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Adresse de l'interface (la PWA publiée sur GitHub Pages).
+        SonaeURL: https://itsj1.github.io/Sonae/
+        UIBackgroundModes: [audio]
+        UILaunchScreen: {}
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIViewControllerBasedStatusBarAppearance: true
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.itsj1.sonae
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO

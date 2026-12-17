@@ -100,7 +100,7 @@ const loading = () => '<div class="spinner"></div>';
 
 function errorHTML(e) {
   if (e instanceof api.ProxyMissingError) {
-    return `<div class="empty"><p><b>Configuration requise</b></p><p>Pour parler à YouTube Music, MetroWeb a besoin de l'adresse de votre proxy (gratuit, 2 minutes à déployer).</p><a class="btn primary" href="#/settings">Ouvrir les réglages</a></div>`;
+    return `<div class="empty"><p><b>Configuration requise</b></p><p>Pour parler à YouTube Music, Sonae a besoin de l'adresse de votre proxy (gratuit, 2 minutes à déployer).</p><a class="btn primary" href="#/settings">Ouvrir les réglages</a></div>`;
   }
   return `<div class="empty"><p>Impossible de charger le contenu.</p><p class="s">${esc(e.message)}</p><button class="btn" onclick="location.reload()">Réessayer</button></div>`;
 }
@@ -128,7 +128,7 @@ view.addEventListener('click', (e) => {
 
 let homeCache = null;
 async function viewHome(params) {
-  setTitle('MetroWeb');
+  setTitle('Sonae');
   const chip = params.get('chip');
   if (!chip && homeCache) return renderHome(homeCache, null);
   view.innerHTML = loading();
@@ -391,39 +391,40 @@ function viewLocal(id) {
 function viewSettings() {
   setTitle('Réglages');
   const proxy = settings.get('proxy');
+  const nat = player.isNative;
   view.innerHTML = `
-    <div class="card-box">
+    ${nat ? '<div class="card-box"><h3>App iPhone</h3><p>L’iPhone contacte YouTube Music directement : aucun proxy n’est nécessaire, et la lecture continue écran verrouillé.</p></div>' : `<div class="card-box">
       <h3>Proxy YouTube Music</h3>
-      <p>YouTube Music bloque les requêtes venant d’un autre site. MetroWeb passe donc par un mini-proxy gratuit que vous déployez sur Cloudflare Workers (instructions dans le README du dépôt, dossier <code>proxy/</code>).</p>
-    </div>
+      <p>YouTube Music bloque les requêtes venant d’un autre site. Sonae passe donc par un mini-proxy gratuit que vous déployez sur Cloudflare Workers (instructions dans le README du dépôt, dossier <code>proxy/</code>).</p>
+    </div>`}
     <form class="form" id="sf">
-      <label>Adresse du proxy<input type="url" id="s-proxy" placeholder="https://metroweb-proxy.votre-nom.workers.dev" value="${esc(proxy)}"></label>
-      <div class="actions" style="justify-content:flex-start;margin:0"><button class="btn primary">Enregistrer et tester</button><span id="s-status" class="s"></span></div>
+      ${nat ? '' : `<label>Adresse du proxy<input type="url" id="s-proxy" placeholder="https://metroweb-proxy.votre-nom.workers.dev" value="${esc(proxy)}"></label>`}
+      <div class="actions" style="justify-content:flex-start;margin:0"><button class="btn primary">${nat ? 'Enregistrer' : 'Enregistrer et tester'}</button><span id="s-status" class="s"></span></div>
       <label>Langue des contenus <small>(vide = langue de l’appareil : ${esc(navigator.language)})</small><input type="text" id="s-hl" placeholder="ex. fr" value="${esc(settings.get('hl'))}"></label>
       <label>Pays <small>(vide = pays de l’appareil)</small><input type="text" id="s-gl" placeholder="ex. FR" value="${esc(settings.get('gl'))}"></label>
       <label class="switch">Radio automatique en fin de file <input type="checkbox" id="s-auto" ${state.autoplay ? 'checked' : ''}></label>
-      <label class="switch"><span>Audio direct (expérimental) <small><br>Le son passe par votre proxy. Ne fonctionne pas si YouTube bloque l’hébergeur du proxy (cas de Cloudflare).</small></span> <input type="checkbox" id="s-direct" ${state.directAudio ? 'checked' : ''}></label>
-      <label class="switch"><span>Garder l’écran allumé pendant la lecture <small><br>Solution la plus fiable si la musique se coupe quand le téléphone se verrouille.</small></span> <input type="checkbox" id="s-awake" ${state.keepScreenOn ? 'checked' : ''}></label>
+      ${nat ? '' : `<label class="switch"><span>Audio direct (expérimental) <small><br>Le son passe par votre proxy. Ne fonctionne pas si YouTube bloque l’hébergeur du proxy (cas de Cloudflare).</small></span> <input type="checkbox" id="s-direct" ${state.directAudio ? 'checked' : ''}></label>
+      <label class="switch"><span>Garder l’écran allumé pendant la lecture <small><br>Solution la plus fiable si la musique se coupe quand le téléphone se verrouille.</small></span> <input type="checkbox" id="s-awake" ${state.keepScreenOn ? 'checked' : ''}></label>`}
     </form>
     <div class="card-box">
       <h3>Sauvegarde</h3>
       <p>Vos titres aimés, playlists et historique sont stockés uniquement sur cet appareil.</p>
       <div class="actions" style="justify-content:flex-start"><button class="btn" id="s-export">Exporter</button><button class="btn" id="s-import">Importer</button></div>
     </div>
-    <div class="card-box">
+    ${nat ? '' : `<div class="card-box">
       <h3>Installer sur l’écran d’accueil</h3>
       <p><b>Android (Chrome)</b> : menu ⋮ → « Ajouter à l’écran d’accueil » / « Installer l’application ».</p>
       <p><b>iPhone (Safari)</b> : bouton Partager → « Sur l’écran d’accueil ».</p>
       <p><b>Ordinateur (Chrome/Edge)</b> : icône d’installation dans la barre d’adresse.</p>
       ${deferredInstall ? '<div class="actions" style="justify-content:flex-start"><button class="btn primary" id="s-install">Installer maintenant</button></div>' : ''}
-    </div>
+    </div>`}
     <div class="card-box">
       <h3>À propos</h3>
-      <p>MetroWeb est un client web non officiel inspiré de <a href="https://github.com/MetrolistGroup/Metrolist" style="text-decoration:underline">Metrolist</a>, distribué sous licence GPL-3.0. Lecture via le lecteur intégré de YouTube ; paroles synchronisées via LRCLIB.</p>
+      <p>Sonae est un client non officiel inspiré de <a href="https://github.com/MetrolistGroup/Metrolist" style="text-decoration:underline">Metrolist</a>, distribué sous licence GPL-3.0. Lecture via le lecteur intégré de YouTube ; paroles synchronisées via LRCLIB.</p>
     </div>`;
   $('#sf').onsubmit = async (e) => {
     e.preventDefault();
-    settings.set('proxy', $('#s-proxy').value.trim());
+    if ($('#s-proxy')) settings.set('proxy', $('#s-proxy').value.trim());
     settings.set('hl', $('#s-hl').value.trim());
     settings.set('gl', $('#s-gl').value.trim().toUpperCase());
     homeCache = null;
@@ -437,8 +438,8 @@ function viewSettings() {
     }
   };
   $('#s-auto').onchange = (e) => player.setAutoplay(e.target.checked);
-  $('#s-direct').onchange = (e) => player.setDirectAudio(e.target.checked);
-  $('#s-awake').onchange = (e) => player.setKeepScreenOn(e.target.checked);
+  $('#s-direct') && ($('#s-direct').onchange = (e) => player.setDirectAudio(e.target.checked));
+  $('#s-awake') && ($('#s-awake').onchange = (e) => player.setKeepScreenOn(e.target.checked));
   $('#s-export').onclick = () => {
     const blob = new Blob([library.export()], { type: 'application/json' });
     const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'metroweb-sauvegarde.json' });
@@ -528,7 +529,7 @@ async function share(url, title) {
 
 function setTitle(t) {
   $('#title').textContent = t;
-  document.title = t === 'MetroWeb' ? t : `${t} · MetroWeb`;
+  document.title = t === 'Sonae' ? t : `${t} · Sonae`;
 }
 
 function goTo(hash) {

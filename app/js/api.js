@@ -33,6 +33,15 @@ function locale() {
 export class ProxyMissingError extends Error {}
 
 async function call(endpoint, body) {
+  // App iPhone Sonae : l'iPhone interroge YouTube Music lui-même, sans proxy.
+  const bridge = globalThis.webkit?.messageHandlers?.sonae;
+  if (bridge) {
+    const txt = await bridge.postMessage({ cmd: 'innertube', endpoint, body: JSON.stringify({ context: { client: locale() }, ...body }) });
+    const json = JSON.parse(txt);
+    const v = json.responseContext?.visitorData;
+    if (v && !localStorage.getItem('metroweb:visitor')) localStorage.setItem('metroweb:visitor', v);
+    return json;
+  }
   const proxy = (settings.get('proxy') || '').replace(/\/+$/, '');
   if (!proxy) throw new ProxyMissingError('Aucun proxy configuré');
   const res = await fetch(`${proxy}/youtubei/v1/${endpoint}?prettyPrint=false`, {

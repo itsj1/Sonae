@@ -1,6 +1,6 @@
 {
-  "name": "MetroWeb",
-  "short_name": "MetroWeb",
+  "name": "Sonae",
+  "short_name": "Sonae",
   "description": "Lecteur YouTube Music en PWA, inspiré de Metrolist.",
   "lang": "fr",
   "start_url": "./",

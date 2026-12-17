@@ -1,0 +1,300 @@
+import AVFoundation
+import MediaPlayer
+import UIKit
+
+/// Lecteur audio natif : continue écran verrouillé, enchaîne seul les titres de la file
+/// et affiche les commandes sur l'écran de verrouillage / le Centre de contrôle.
+final class NativePlayer: NSObject {
+    struct Item: Equatable {
+        let id: String
+        let title: String
+        let artist: String
+        let album: String
+        let thumb: String
+        let duration: Double
+
+        init?(_ dict: [String: Any]) {
+            guard let id = dict["id"] as? String else { return nil }
+            self.id = id
+            title = dict["title"] as? String ?? ""
+            artist = dict["artist"] as? String ?? ""
+            album = dict["album"] as? String ?? ""
+            thumb = dict["thumb"] as? String ?? ""
+            duration = (dict["duration"] as? NSNumber)?.doubleValue ?? 0
+        }
+    }
+
+    /// Événements envoyés à l'interface web (voir window.__sonaeEvent dans player.js).
+    var onEvent: (([String: Any]) -> Void)?
+
+    private let player = AVQueuePlayer()
+    private var items: [Item] = []
+    private var index = 0
+    private var repeatMode = "off" // off | all | one
+    private var loadToken = UUID()
+    private var timeObserver: Any?
+    private var observations: [NSKeyValueObservation] = []
+    /// Titre suivant déjà inséré dans la file d'AVQueuePlayer (enchaînement sans coupure).
+    private var queuedNext: (index: Int, id: String, item: AVPlayerItem)?
+    private var itemIds: [ObjectIdentifier: String] = [:]
+    private var artwork: (url: String, image: MPMediaItemArtwork)?
+    private var currentDuration: Double = 0
+
+    override init() {
+        super.init()
+        player.automaticallyWaitsToMinimizeStalling = true
+        setupRemoteCommands()
+
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
+            guard let self else { return }
+            let duration = self.player.currentItem?.duration.seconds
+            if let duration, duration.isFinite, duration > 0 { self.currentDuration = duration }
+            self.onEvent?(["type": "time", "position": time.seconds, "duration": self.currentDuration])
+        }
+
+        observations.append(player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+            DispatchQueue.main.async { self?.emitState() }
+        })
+        observations.append(player.observe(\.currentItem, options: [.new]) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.currentItemChanged() }
+        })
+
+        NotificationCenter.default.addObserver(self, selector: #selector(itemEnded(_:)), name: .AVPlayerItemDidPlayToEndTime, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(itemFailed(_:)), name: .AVPlayerItemFailedToPlayToEndTime, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(interrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
+    }
+
+    private var current: Item? { items.indices.contains(index) ? items[index] : nil }
+
+    // MARK: - Commandes venant de l'interface
+
+    func load(items newItems: [Item], index newIndex: Int, start: Double, play: Bool, repeatMode mode: String) {
+        items = newItems
+        repeatMode = mode
+        playIndex(newIndex, start: start, autoplay: play)
+    }
+
+    /// File modifiée (ajout, déplacement, radio…) sans changer le titre en cours.
+    func update(items newItems: [Item], index newIndex: Int) {
+        items = newItems
+        index = newIndex
+        dropQueuedNext()
+        prepareNext()
+    }
+
+    func play() {
+        if player.currentItem == nil, current != nil { return playIndex(index, start: 0, autoplay: true) }
+        try? AVAudioSession.sharedInstance().setActive(true)
+        player.play()
+    }
+
+    func pause() { player.pause() }
+
+    func seek(_ seconds: Double) {
+        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            self?.updateNowPlaying()
+        }
+    }
+
+    func setRepeat(_ mode: String) {
+        repeatMode = mode
+        player.actionAtItemEnd = mode == "one" ? .pause : .advance
+        dropQueuedNext()
+        prepareNext()
+    }
+
+    func next() {
+        if index + 1 < items.count {
+            playIndex(index + 1, start: 0, autoplay: true)
+        } else if repeatMode == "all", !items.isEmpty {
+            playIndex(0, start: 0, autoplay: true)
+        } else {
+            onEvent?(["type": "queueEnd"])
+        }
+    }
+
+    func previous() {
+        if player.currentTime().seconds > 4 || index == 0 { seek(0) } else { playIndex(index - 1, start: 0, autoplay: true) }
+    }
+
+    // MARK: - Chargement
+
+    private func playIndex(_ newIndex: Int, start: Double, autoplay: Bool) {
+        guard items.indices.contains(newIndex) else { return }
+        index = newIndex
+        let item = items[newIndex]
+        let token = UUID()
+        loadToken = token
+        currentDuration = item.duration
+        dropQueuedNext()
+        player.pause()
+        player.removeAllItems()
+        onEvent?(["type": "track", "index": newIndex])
+        onEvent?(["type": "state", "playing": false, "buffering": true])
+        updateNowPlaying()
+
+        Task { [weak self] in
+            do {
+                let stream = try await InnerTube.audioStream(videoId: item.id)
+                await MainActor.run {
+                    guard let self, self.loadToken == token else { return }
+                    let playerItem = self.makeItem(stream.url, id: item.id)
+                    if let duration = stream.duration { self.currentDuration = duration }
+                    self.player.actionAtItemEnd = self.repeatMode == "one" ? .pause : .advance
+                    self.player.insert(playerItem, after: nil)
+                    if start > 0 { self.player.seek(to: CMTime(seconds: start, preferredTimescale: 600)) }
+                    if autoplay {
+                        try? AVAudioSession.sharedInstance().setActive(true)
+                        self.player.play()
+                    }
+                    self.updateNowPlaying()
+                    self.prepareNext()
+                }
+            } catch {
+                await MainActor.run {
+                    guard let self, self.loadToken == token else { return }
+                    self.onEvent?(["type": "error", "index": newIndex, "message": "\(error.localizedDescription) — titre suivant"])
+                    if autoplay {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                            guard let self, self.loadToken == token else { return }
+                            self.next()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func makeItem(_ url: URL, id: String) -> AVPlayerItem {
+        let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": InnerTube.visionUserAgent]])
+        let item = AVPlayerItem(asset: asset)
+        item.preferredForwardBufferDuration = 30
+        itemIds[ObjectIdentifier(item)] = id
+        return item
+    }
+
+    /// Résout et insère le titre suivant pour qu'il démarre sans attendre (même écran verrouillé).
+    private func prepareNext() {
+        guard repeatMode != "one", queuedNext == nil, !items.isEmpty else { return }
+        let nextIndex = index + 1 < items.count ? index + 1 : (repeatMode == "all" ? 0 : -1)
+        guard nextIndex >= 0 else { return }
+        let nextItem = items[nextIndex]
+        let token = loadToken
+        Task { [weak self] in
+            guard let stream = try? await InnerTube.audioStream(videoId: nextItem.id) else { return }
+            await MainActor.run {
+                guard let self, self.loadToken == token, self.queuedNext == nil,
+                      self.items.indices.contains(nextIndex), self.items[nextIndex].id == nextItem.id,
+                      let currentItem = self.player.currentItem else { return }
+                let playerItem = self.makeItem(stream.url, id: nextItem.id)
+                if self.player.canInsert(playerItem, after: currentItem) {
+                    self.player.insert(playerItem, after: currentItem)
+                    self.queuedNext = (nextIndex, nextItem.id, playerItem)
+                }
+            }
+        }
+    }
+
+    private func dropQueuedNext() {
+        if let queued = queuedNext, player.items().contains(queued.item) { player.remove(queued.item) }
+        queuedNext = nil
+    }
+
+    // MARK: - Événements AVPlayer
+
+    private func currentItemChanged() {
+        // AVQueuePlayer est passé au titre préparé à l'avance.
+        guard let queued = queuedNext, player.currentItem === queued.item else { return }
+        queuedNext = nil
+        index = queued.index
+        currentDuration = items.indices.contains(index) ? items[index].duration : 0
+        onEvent?(["type": "track", "index": index])
+        updateNowPlaying()
+        prepareNext()
+    }
+
+    @objc private func itemEnded(_ note: Notification) {
+        guard let ended = note.object as? AVPlayerItem, ended === player.currentItem || itemIds[ObjectIdentifier(ended)] == current?.id else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if self.repeatMode == "one" {
+                self.seek(0)
+                self.player.play()
+            } else if self.queuedNext == nil {
+                // Le suivant n'était pas prêt : on le charge maintenant.
+                self.next()
+            }
+        }
+    }
+
+    @objc private func itemFailed(_ note: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.onEvent?(["type": "error", "index": self.index, "message": "Lecture interrompue — titre suivant"])
+            self.next()
+        }
+    }
+
+    @objc private func interrupted(_ note: Notification) {
+        guard let info = note.userInfo,
+              let raw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+              AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
+        let options = AVAudioSession.InterruptionOptions(rawValue: info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+        if options.contains(.shouldResume) { play() }
+    }
+
+    private func emitState() {
+        let status = player.timeControlStatus
+        onEvent?(["type": "state", "playing": status == .playing, "buffering": status == .waitingToPlayAtSpecifiedRate])
+        updateNowPlaying()
+    }
+
+    // MARK: - Écran de verrouillage
+
+    private func setupRemoteCommands() {
+        let center = MPRemoteCommandCenter.shared()
+        center.playCommand.addTarget { [weak self] _ in self?.play(); return .success }
+        center.pauseCommand.addTarget { [weak self] _ in self?.pause(); return .success }
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            guard let self else { return .commandFailed }
+            self.player.timeControlStatus == .paused ? self.play() : self.pause()
+            return .success
+        }
+        center.nextTrackCommand.addTarget { [weak self] _ in self?.next(); return .success }
+        center.previousTrackCommand.addTarget { [weak self] _ in self?.previous(); return .success }
+        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let self, let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            self.seek(event.positionTime)
+            return .success
+        }
+    }
+
+    private func updateNowPlaying() {
+        guard let item = current else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            return
+        }
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: item.title,
+            MPMediaItemPropertyArtist: item.artist,
+            MPMediaItemPropertyAlbumTitle: item.album,
+            MPMediaItemPropertyPlaybackDuration: currentDuration,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: max(0, player.currentTime().seconds.isFinite ? player.currentTime().seconds : 0),
+            MPNowPlayingInfoPropertyPlaybackRate: player.timeControlStatus == .playing ? 1.0 : 0.0,
+        ]
+        if let art = artwork, art.url == item.thumb { info[MPMediaItemPropertyArtwork] = art.image } else { loadArtwork(for: item) }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    private func loadArtwork(for item: Item) {
+        guard let url = URL(string: item.thumb), !item.thumb.isEmpty else { return }
+        URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+            guard let data, let image = UIImage(data: data) else { return }
+            DispatchQueue.main.async {
+                guard let self, self.current?.thumb == item.thumb else { return }
+                self.artwork = (item.thumb, MPMediaItemArtwork(boundsSize: image.size) { _ in image })
+                self.updateNowPlaying()
+            }
+        }.resume()
+    }
+}
