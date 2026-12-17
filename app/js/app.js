@@ -29,7 +29,7 @@ const I = {
   video: '<svg viewBox="0 0 24 24"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11z"/></svg>',
   history: '<svg viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l4 4 4-4H6a7 7 0 1 1 2 4.9l-1.4 1.4A9 9 0 1 0 13 3zm-1 5v5l4.3 2.5.7-1.2-3.5-2.1V8z"/></svg>',
   drag: '<svg viewBox="0 0 24 24"><path d="M3 15h18v-2H3zm0 4h18v-2H3zm0-8h18V9H3zm0-6v2h18V5z"/></svg>',
-  search: '<svg viewBox="0 0 24 24"><path d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 14 15.5l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/></svg>',
+  search: '<svg viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20.5 20.5"/></svg>',
   chevron: '<svg viewBox="0 0 24 24"><path d="M8.6 16.6 13.2 12 8.6 7.4 10 6l6 6-6 6z"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>',
   note: '<svg viewBox="0 0 24 24"><path d="M12 3v10.6A4 4 0 1 0 14 17V7h4V3z"/></svg>',
@@ -240,7 +240,7 @@ async function viewSearch(params) {
   };
   $('#cancel').onclick = () => (q ? (location.hash = '#/search') : (input.value = '', input.blur(), setSearching(false)));
   const showSug = (list, recent) => {
-    sug.innerHTML = list.map((x) => `<li data-s="${esc(x)}">${recent ? I.history : '<svg viewBox="0 0 24 24"><path d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 14 15.5l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/></svg>'}<span>${esc(x)}</span></li>`).join('');
+    sug.innerHTML = list.map((x) => `<li data-s="${esc(x)}">${recent ? I.history : '<svg viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20.5 20.5"/></svg>'}<span>${esc(x)}</span></li>`).join('');
   };
   // pointerdown : la suggestion est prise avant que le champ ne perde le focus.
   sug.onpointerdown = (e) => {
@@ -391,8 +391,10 @@ async function viewMore(id, params) {
 }
 
 // Lettre de rangement : sans accents, « # » pour ce qui ne commence pas par une lettre.
+// Clé de tri : sans accents, sans préfixe grec façon Damso (« Δ. Dieu ne ment jamais ») ni ponctuation de tête.
+const sortKey = (t = '') => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^\s*\p{Script=Greek}\.\s*/u, '').replace(/^[^\p{L}\p{N}]+/u, '').trim();
 const letterOf = (t = '') => {
-  const c = t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().charAt(0).toUpperCase();
+  const c = sortKey(t).charAt(0).toUpperCase();
   return /[A-Z]/.test(c) ? c : '#';
 };
 const LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
@@ -400,14 +402,15 @@ const LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
 function viewFavorites() {
   setTitle('Favoris');
   registry = [];
-  const sort = localStorage.getItem('metroweb:favSort') || 'az';
+  const sort = 'az';
   let liked = library.liked();
   lastLikedCount = liked.length;
   if (!liked.length) {
     view.innerHTML = `<div class="empty">${I.heartOn.replace('<svg', '<svg class="big-icon"')}<p><b>Aucun favori pour l’instant</b></p><p>Touchez ♥ pendant la lecture, ou « J’aime » dans le menu ⋮ d’un titre.</p><a class="btn primary" href="#/search">Rechercher de la musique</a></div>`;
     return;
   }
-  if (sort === 'az') liked = [...liked].sort((a, b) => a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' }));
+  // « # » en premier, puis A → Z.
+  liked = [...liked].sort((a, b) => (letterOf(a.title) === '#') - (letterOf(b.title) === '#') ? (letterOf(a.title) === '#' ? -1 : 1) : sortKey(a.title).localeCompare(sortKey(b.title), 'fr', { sensitivity: 'base', numeric: true }));
   $('#top-action').innerHTML = `<button class="icon-btn accent" id="fav-play" aria-label="Tout lire">${I.play}</button>`;
   $('#fav-play').onclick = () => player.playList(liked, 0);
   $('#top-left').innerHTML = `<button class="icon-btn accent" id="fav-search" aria-label="Rechercher dans les favoris">${I.search}</button>`;
@@ -431,37 +434,38 @@ function viewFavorites() {
   });
   view.innerHTML = `
     <button class="shuffle-bar" id="fav-shuffle">${I.shuffle}Lecture aléatoire</button>
-    <div class="sort-toggle"><button data-sort="az" class="${sort === 'az' ? 'on' : ''}">A–Z</button><button data-sort="recent" class="${sort === 'recent' ? 'on' : ''}">Ajoutés récemment</button></div>
     <div class="compact ${sort === 'az' ? 'with-index' : ''}" id="fav-list" data-list='${JSON.stringify(ids)}'>${rows}</div>
-    ${sort === 'az' ? `<div class="az-index" id="az">${LETTERS.map((l) => `<span data-l="${l}">${l}</span>`).join('')}</div>` : ''}`;
+    ${sort === 'az' ? `<div class="az-index" id="az"><div class="az-pill">${LETTERS.map((l) => `<span data-l="${l}">${l}</span>`).join('')}</div></div>` : ''}`;
   $('#fav-shuffle').onclick = () => player.playList(liked, 0, { shuffle: true });
-  view.querySelector('.sort-toggle').onclick = (e) => {
-    const b = e.target.closest('[data-sort]');
-    if (!b) return;
-    localStorage.setItem('metroweb:favSort', b.dataset.sort);
-    viewFavorites();
-  };
   const az = $('#az');
   if (az) {
-    // Toucher ou glisser sur l'index : on saute à la lettre (ou à la suivante présente).
+    // Toucher ou glisser sur l'index : la lettre est déduite de la hauteur du doigt.
+    const spans = [...az.querySelectorAll('[data-l]')];
+    let lastL = null;
     const jump = (y) => {
-      const el = document.elementFromPoint(az.getBoundingClientRect().left + 13, y)?.closest('[data-l]');
-      if (!el) return;
-      const from = LETTERS.indexOf(el.dataset.l);
+      const a = spans[0].getBoundingClientRect(), z = spans.at(-1).getBoundingClientRect();
+      const k = Math.max(0, Math.min(spans.length - 1, Math.floor(((y - a.top) / (z.bottom - a.top)) * spans.length)));
+      const from = LETTERS.indexOf(spans[k].dataset.l);
       const l = LETTERS.slice(from).find((x) => present.has(x)) || [...present].pop();
+      if (l === lastL) return;
+      lastL = l;
       const head = document.getElementById('sec-' + (l === '#' ? 'num' : l));
       if (!head) return;
-      const top = head.getBoundingClientRect().top + window.scrollY - $('.topbar').offsetHeight;
-      window.scrollTo(0, top);
+      window.scrollTo(0, head.getBoundingClientRect().top + window.scrollY - $('.topbar').offsetHeight);
     };
-    az.addEventListener('pointerdown', (e) => {
+    // Écran tactile : on bloque le défilement et la sélection de texte pendant le geste.
+    az.addEventListener('touchstart', (e) => { e.preventDefault(); lastL = null; jump(e.touches[0].clientY); }, { passive: false });
+    az.addEventListener('touchmove', (e) => { e.preventDefault(); jump(e.touches[0].clientY); }, { passive: false });
+    // Souris (ordinateur).
+    az.addEventListener('mousedown', (e) => {
       e.preventDefault();
+      lastL = null;
       jump(e.clientY);
       const mv = (ev) => jump(ev.clientY);
-      az.setPointerCapture?.(e.pointerId);
-      az.addEventListener('pointermove', mv);
-      az.addEventListener('pointerup', () => az.removeEventListener('pointermove', mv), { once: true });
+      window.addEventListener('mousemove', mv);
+      window.addEventListener('mouseup', () => window.removeEventListener('mousemove', mv), { once: true });
     });
+    az.addEventListener('click', (e) => e.stopPropagation());
   }
 }
 
