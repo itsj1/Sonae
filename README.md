@@ -68,7 +68,8 @@ Puis ouvrez <http://localhost:8080> et mettez `http://localhost:8080` comme adre
 
 ## Limites connues
 
-- **Lecture** : par défaut, le son est lu en « audio direct » : le proxy demande à YouTube Music le
+- **Lecture** : l'audio direct est désactivé par défaut, car YouTube refuse les serveurs de Cloudflare
+  (« confirmez que vous n'êtes pas un robot »). Lorsqu'il est activé, le son est lu en « audio direct » : le proxy demande à YouTube Music le
   lien audio (client visionOS, comme Metrolist) et transmet le son (AAC). C'est ce qui permet
   l'écoute écran verrouillé, y compris sur iPhone. Si un titre ne passe pas ainsi, l'app bascule
   automatiquement sur le lecteur intégré officiel de YouTube, qui, lui, s'arrête écran verrouillé.

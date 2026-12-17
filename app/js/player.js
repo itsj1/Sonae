@@ -23,7 +23,7 @@ export const state = {
   repeat: 'off', // off | all | one
   autoplay: true, // radio infinie quand la file se termine
   keepScreenOn: !!localStorage.getItem('metroweb:keepScreenOn'),
-  directAudio: localStorage.getItem('metroweb:directAudio') !== '0',
+  directAudio: localStorage.getItem('metroweb:directAudio') === '1',
   engine: 'audio', // moteur du titre en cours : 'audio' ou 'yt'
   get current() {
     return this.queue[this.index] || null;

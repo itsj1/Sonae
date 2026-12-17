@@ -402,7 +402,7 @@ function viewSettings() {
       <label>Langue des contenus <small>(vide = langue de l’appareil : ${esc(navigator.language)})</small><input type="text" id="s-hl" placeholder="ex. fr" value="${esc(settings.get('hl'))}"></label>
       <label>Pays <small>(vide = pays de l’appareil)</small><input type="text" id="s-gl" placeholder="ex. FR" value="${esc(settings.get('gl'))}"></label>
       <label class="switch">Radio automatique en fin de file <input type="checkbox" id="s-auto" ${state.autoplay ? 'checked' : ''}></label>
-      <label class="switch"><span>Audio direct (écoute écran verrouillé) <small><br>Le son passe par votre proxy. Désactivez-le pour utiliser uniquement le lecteur YouTube.</small></span> <input type="checkbox" id="s-direct" ${state.directAudio ? 'checked' : ''}></label>
+      <label class="switch"><span>Audio direct (expérimental) <small><br>Le son passe par votre proxy. Ne fonctionne pas si YouTube bloque l’hébergeur du proxy (cas de Cloudflare).</small></span> <input type="checkbox" id="s-direct" ${state.directAudio ? 'checked' : ''}></label>
       <label class="switch"><span>Garder l’écran allumé pendant la lecture <small><br>Solution la plus fiable si la musique se coupe quand le téléphone se verrouille.</small></span> <input type="checkbox" id="s-awake" ${state.keepScreenOn ? 'checked' : ''}></label>
     </form>
     <div class="card-box">
