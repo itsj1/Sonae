@@ -25,6 +25,7 @@ export const state = {
   keepScreenOn: !!localStorage.getItem('metroweb:keepScreenOn'),
   directAudio: localStorage.getItem('metroweb:directAudio') === '1',
   engine: 'audio', // moteur du titre en cours : 'audio' ou 'yt'
+  volume: Math.min(100, Math.max(0, Number(localStorage.getItem('metroweb:volume') ?? 100))),
   get current() {
     return this.queue[this.index] || null;
   },
@@ -57,21 +58,15 @@ globalThis.__sonaeEvent = (e) => {
       emit('state');
       break;
     case 'time':
+      // Le titre réellement joué par l'iPhone fait foi : rattrape un changement manqué.
+      if (e.id && state.current?.id !== e.id) followNative(e.index, e.id);
       state.position = e.position || 0;
       if (e.duration) state.duration = e.duration;
       emit('time');
       break;
     case 'track':
       // L'iPhone est passé seul à un autre titre (fin de titre, écran verrouillé…).
-      if (e.index !== state.index && state.queue[e.index]) {
-        state.index = e.index;
-        state.position = 0;
-        state.duration = state.current.duration || 0;
-        library.pushHistory(state.current);
-        emit('track');
-        persist();
-        if (state.autoplay && state.index >= state.queue.length - 3) extendWithRadio();
-      }
+      followNative(e.index, e.id);
       break;
     case 'error':
       emit({ error: e.message || 'Lecture impossible — titre suivant' });
@@ -83,6 +78,24 @@ globalThis.__sonaeEvent = (e) => {
       break;
   }
 };
+
+/** Aligne l'interface sur le titre que l'iPhone joue vraiment. */
+function followNative(index, id) {
+  let i = index;
+  if (id && state.queue[i]?.id !== id) {
+    const hits = state.queue.map((s, k) => (s.id === id ? k : -1)).filter((k) => k >= 0);
+    if (!hits.length) return;
+    i = hits.reduce((a, b) => (Math.abs(b - index) < Math.abs(a - index) ? b : a));
+  }
+  if (i === state.index || !state.queue[i]) return;
+  state.index = i;
+  state.position = 0;
+  state.duration = state.current.duration || 0;
+  library.pushHistory(state.current);
+  emit('track');
+  persist();
+  if (state.autoplay && state.index >= state.queue.length - 3) extendWithRadio();
+}
 
 let yt = null;
 let ready;
@@ -101,6 +114,7 @@ document.addEventListener('visibilitychange', () => document.hidden && (hiddenAt
 
 const audio = new Audio();
 audio.preload = 'auto';
+audio.volume = state.volume / 100;
 audio.setAttribute('playsinline', '');
 let pendingSeek = 0;
 let audioWatchdog = null;
@@ -200,7 +214,10 @@ function loadIframeApi() {
         height: '100%',
         playerVars: { playsinline: 1, controls: 0, disablekb: 1, rel: 0, iv_load_policy: 3, modestbranding: 1, fs: 0 },
         events: {
-          onReady: () => resolve(yt),
+          onReady: () => {
+            yt.setVolume(state.volume);
+            resolve(yt);
+          },
           onStateChange: onStateChange,
           onError: onError,
         },
@@ -285,6 +302,7 @@ async function loadCurrent(autoplay = true, start = 0) {
   if (isNative) {
     state.engine = 'native';
     nativeCall({ cmd: 'load', items: state.queue.map(forNative), index: state.index, start, play: autoplay, repeat: state.repeat });
+    if (!volumeSent) setVolume(state.volume);
     return;
   }
 
@@ -496,9 +514,21 @@ export function cycleRepeat() {
   persist();
 }
 
-export function setVolume(v) {
-  audio.volume = v / 100;
-  yt?.setVolume(v);
+let volumeSent = false;
+/** Volume de Sonae (0–100), en plus du volume de l'iPhone. Renvoie false si l'app iPhone est trop ancienne. */
+export async function setVolume(v) {
+  state.volume = Math.round(Math.min(100, Math.max(0, v)));
+  localStorage.setItem('metroweb:volume', state.volume);
+  audio.volume = state.volume / 100;
+  yt?.setVolume?.(state.volume);
+  if (!isNative) return true;
+  volumeSent = true;
+  try {
+    await bridge.postMessage({ cmd: 'volume', value: state.volume / 100 });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function setDirectAudio(v) {

@@ -944,6 +944,21 @@ seekEl.onchange = () => {
   player.seek(Number(seekEl.value));
 };
 
+// Volume : dans l'app iPhone il règle le son de Sonae (en plus des boutons de l'iPhone).
+// Dans Safari sur iPhone, seul le volume de l'appareil compte : la barre est masquée.
+const volEl = $('#volume');
+const iosWeb = !player.isNative && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+$('#volume-row').hidden = iosWeb;
+volEl.value = state.volume;
+let volWarned = false;
+volEl.oninput = async () => {
+  const ok = await player.setVolume(Number(volEl.value));
+  if (!ok && !volWarned) {
+    volWarned = true;
+    toast('Réinstallez la nouvelle version de l’app Sonae pour régler le volume');
+  }
+};
+
 // Balayer vers le bas pour fermer l'écran de lecture.
 let startY = null;
 now.addEventListener('touchstart', (e) => {

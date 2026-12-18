@@ -423,3 +423,7 @@ code { background: var(--surface-2); padding: 1px 6px; border-radius: 5px; font-
 .fav-searchbar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: var(--bg); }
 .fav-searchbar .btn.ghost { padding: 8px 4px; font-size: 16px; }
 .mini .icon-btn { width: 40px; height: 40px; }
+.volume { display: flex; align-items: center; gap: 10px; margin: 2px 0 6px; color: var(--muted); }
+.volume[hidden] { display: none; }
+.volume svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
+.volume input { flex: 1; accent-color: var(--accent); height: 22px; margin: 0; }

@@ -49,7 +49,8 @@ final class NativePlayer: NSObject {
             guard let self else { return }
             let duration = self.player.currentItem?.duration.seconds
             if let duration, duration.isFinite, duration > 0 { self.currentDuration = duration }
-            self.onEvent?(["type": "time", "position": time.seconds, "duration": self.currentDuration])
+            self.onEvent?(["type": "time", "position": time.seconds, "duration": self.currentDuration,
+                           "index": self.index, "id": self.current?.id ?? ""])
         }
 
         observations.append(player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
@@ -76,10 +77,28 @@ final class NativePlayer: NSObject {
 
     /// File modifiée (ajout, déplacement, radio…) sans changer le titre en cours.
     func update(items newItems: [Item], index newIndex: Int) {
+        // L'interface peut avoir un temps de retard (page endormie écran verrouillé) :
+        // c'est le titre réellement en lecture qui fait foi, pas l'index reçu.
+        let playingId = player.currentItem.flatMap { itemIds[ObjectIdentifier($0)] } ?? current?.id
+        var resolved = newIndex
+        if let playingId, !(newItems.indices.contains(newIndex) && newItems[newIndex].id == playingId),
+           let found = newItems.indices.filter({ newItems[$0].id == playingId }).min(by: { abs($0 - newIndex) < abs($1 - newIndex) }) {
+            resolved = found
+        }
         items = newItems
-        index = newIndex
+        index = resolved
+        if resolved != newIndex { sendTrack() }
         dropQueuedNext()
         prepareNext()
+        updateNowPlaying()
+    }
+
+    func setVolume(_ value: Float) {
+        player.volume = max(0, min(1, value))
+    }
+
+    private func sendTrack() {
+        onEvent?(["type": "track", "index": index, "id": current?.id ?? ""])
     }
 
     func play() {
@@ -129,7 +148,7 @@ final class NativePlayer: NSObject {
         dropQueuedNext()
         player.pause()
         player.removeAllItems()
-        onEvent?(["type": "track", "index": newIndex])
+        sendTrack()
         onEvent?(["type": "state", "playing": false, "buffering": true])
         updateNowPlaying()
 
@@ -206,9 +225,13 @@ final class NativePlayer: NSObject {
         // AVQueuePlayer est passé au titre préparé à l'avance.
         guard let queued = queuedNext, player.currentItem === queued.item else { return }
         queuedNext = nil
-        index = queued.index
+        if items.indices.contains(queued.index), items[queued.index].id == queued.id {
+            index = queued.index
+        } else if let found = items.firstIndex(where: { $0.id == queued.id }) {
+            index = found
+        }
         currentDuration = items.indices.contains(index) ? items[index].duration : 0
-        onEvent?(["type": "track", "index": index])
+        sendTrack()
         updateNowPlaying()
         prepareNext()
     }
@@ -220,7 +243,7 @@ final class NativePlayer: NSObject {
             if self.repeatMode == "one" {
                 self.seek(0)
                 self.player.play()
-            } else if self.queuedNext == nil {
+            } else if self.queuedNext == nil, self.player.currentItem == nil || self.player.currentItem === ended {
                 // Le suivant n'était pas prêt : on le charge maintenant.
                 self.next()
             }
