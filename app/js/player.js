@@ -370,6 +370,7 @@ export function playList(songs, start = 0, { shuffle = false } = {}) {
   if (!list.length) return;
   let queue = [...list];
   let index = Math.max(0, list.indexOf(songs[start]) >= 0 ? list.indexOf(songs[start]) : start);
+  unshuffled = shuffle ? [...list] : null;
   if (shuffle) {
     queue = shuffled(queue);
     index = 0;
@@ -485,6 +486,9 @@ export function prev() {
   } else seek(0);
 }
 
+/** Ordre d'origine de la file, pour le retrouver quand on désactive l'aléatoire. */
+let unshuffled = null;
+
 function shuffled(arr) {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
@@ -496,11 +500,20 @@ function shuffled(arr) {
 
 export function toggleShuffle() {
   state.shuffle = !state.shuffle;
-  if (state.shuffle && state.current) {
-    const cur = state.current;
+  const cur = state.current;
+  if (state.shuffle && cur) {
+    unshuffled = [...state.queue];
     const rest = shuffled(state.queue.filter((_, i) => i !== state.index));
     state.queue = [cur, ...rest];
     state.index = 0;
+  } else if (!state.shuffle && cur && unshuffled) {
+    // Retour à l'ordre d'origine ; les titres ajoutés entre-temps restent à la fin.
+    const inQueue = new Set(state.queue);
+    const back = unshuffled.filter((s) => inQueue.has(s));
+    const kept = new Set(back);
+    state.queue = [...back, ...state.queue.filter((s) => !kept.has(s))];
+    state.index = Math.max(0, state.queue.indexOf(cur));
+    unshuffled = null;
   }
   emit('queue');
   persist();
@@ -508,7 +521,8 @@ export function toggleShuffle() {
 }
 
 export function cycleRepeat() {
-  state.repeat = { off: 'all', all: 'one', one: 'off' }[state.repeat];
+  // Deux états : répéter le titre en cours, ou non.
+  state.repeat = state.repeat === 'off' ? 'one' : 'off';
   if (isNative) nativeCall({ cmd: 'repeat', mode: state.repeat });
   emit('state');
   persist();
@@ -572,7 +586,7 @@ if ('mediaSession' in navigator) {
 export function restore() {
   const s = session.load();
   if (!s?.queue?.length) return;
-  Object.assign(state, { queue: s.queue, index: Math.min(s.index, s.queue.length - 1), shuffle: !!s.shuffle, repeat: s.repeat || 'off', autoplay: s.autoplay !== false, position: s.position || 0 });
+  Object.assign(state, { queue: s.queue, index: Math.min(s.index, s.queue.length - 1), shuffle: !!s.shuffle, repeat: s.repeat === 'one' ? 'one' : 'off', autoplay: s.autoplay !== false, position: s.position || 0 });
   state.duration = state.current?.duration || 0;
   emit('queue');
   emit('track');

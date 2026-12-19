@@ -22,6 +22,8 @@
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { height: 100%; }
+/* Pas de « double-toucher pour zoomer » : chaque toucher compte tout de suite (boutons tapés vite). */
+html, button, a, input { touch-action: manipulation; }
 body { margin: 0; min-height: 100%; }
 /* Pas de sélection de texte au toucher sur les éléments d'interface (les champs de saisie restent normaux). */
 .row, .card, .tabs, .mini, .letter-head, .shuffle-bar, .topbar h1, .menu-row, .chip, .now-tabs, .controls, .now-info, .hero, .top-card {
@@ -401,6 +403,7 @@ body.now-open .mini { opacity: 0; transform: translateY(-14px); }
 .controls .icon-btn.active { color: var(--accent); }
 #shuffle svg, #repeat svg { width: 26px; height: 26px; }
 #shuffle, #repeat { color: var(--muted); }
+#shuffle.active, #repeat.active { color: var(--accent); }
 .play-big {
   width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center;
   background: var(--accent); color: var(--on-accent); box-shadow: 0 8px 26px color-mix(in srgb, var(--accent) 45%, transparent);
@@ -481,3 +484,38 @@ body.now-open .mini { opacity: 0; transform: translateY(-14px); }
   opacity: 0; transform: scale(.85); transition: opacity .2s, transform .2s; pointer-events: none;
 }
 .az-bubble.on { opacity: 1; transform: none; }
+
+/* ---------- animations Aléatoire / Répéter ---------- */
+.sub-h { font-size: 20px; font-weight: 800; margin: 26px 18px 0; }
+.anim-demo { display: flex; justify-content: center; gap: 40px; padding: 18px 0 22px; }
+.anim-demo .icon-btn { width: 64px; height: 64px; color: var(--text); background: var(--surface); border-radius: 50%; }
+.anim-demo .icon-btn svg { width: 30px; height: 30px; }
+.anim-demo .icon-btn.active { color: var(--accent); }
+.anim-choice .s { color: var(--muted); font-size: 13px; font-weight: 400; }
+#shuffle, #repeat, .anim-demo .icon-btn { position: relative; transition: color .25s; }
+#shuffle svg, #repeat svg, .anim-demo svg { transition: transform .2s; }
+
+/* Rebond */
+[data-btnanim="pop"] .anim-on svg, [data-btnanim="pop"] .anim-off svg { animation: btn-pop .45s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes btn-pop { 0% { transform: scale(1); } 30% { transform: scale(.7); } 70% { transform: scale(1.2); } 100% { transform: scale(1); } }
+
+/* Rotation : un tour pour Répéter, flèches qui se croisent pour Aléatoire */
+[data-btnanim="spin"] :is(#repeat, #demo-repeat):is(.anim-on, .anim-off) svg { animation: btn-spin .55s cubic-bezier(.4, 0, .2, 1); }
+[data-btnanim="spin"] :is(#shuffle, #demo-shuffle):is(.anim-on, .anim-off) svg { animation: btn-cross .5s ease-in-out; }
+@keyframes btn-spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
+@keyframes btn-cross { 0% { transform: none; } 40% { transform: scaleX(-1) scale(1.1); } 80% { transform: scaleX(1) scale(1.05); } 100% { transform: none; } }
+
+/* Onde */
+[data-btnanim="ripple"] .anim-on::after {
+  content: ""; position: absolute; inset: 6px; border-radius: 50%; border: 2px solid var(--accent);
+  animation: btn-ripple .6s ease-out forwards; pointer-events: none;
+}
+@keyframes btn-ripple { from { transform: scale(.5); opacity: .9; } to { transform: scale(1.6); opacity: 0; } }
+
+/* Point lumineux : visible tant que le bouton est activé */
+[data-btnanim="dot"] :is(#shuffle, #repeat, .anim-demo .icon-btn)::before {
+  content: ""; position: absolute; left: 50%; bottom: 4px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 8px 2px var(--accent); opacity: 0; transform: scale(0); transition: opacity .25s, transform .3s cubic-bezier(.3, 1.6, .5, 1);
+}
+[data-btnanim="dot"] :is(#shuffle, #repeat, .anim-demo .icon-btn).active::before { opacity: 1; transform: none; }
+[data-btnanim="dot"] .anim-demo .icon-btn::before { bottom: 6px; }

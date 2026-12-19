@@ -792,12 +792,53 @@ function viewTheme() {
     <div class="menu-group" style="margin-top:0">
       <button class="menu-row" data-t="dynamic" style="width:100%">${I.album}<span class="label" style="text-align:left">Dynamique (couleur de la pochette)</span>${t === 'dynamic' ? '<span style="color:var(--accent)">✓</span>' : ''}</button>
     </div>
-    <div class="menu-note">La couleur d’accent est utilisée pour les onglets, les boutons et l’écran de lecture.</div>`;
+    <div class="menu-note">La couleur d’accent est utilisée pour les onglets, les boutons et l’écran de lecture.</div>
+    <h2 class="sub-h">Animation des boutons Aléatoire et Répéter</h2>
+    <div class="menu-note" style="margin-top:0">Choisissez un style, puis touchez les deux boutons d’essai.</div>
+    <div class="anim-demo" data-btnanim="${btnAnim()}">
+      <button class="icon-btn" id="demo-shuffle" aria-label="Essai aléatoire">${I.shuffle}</button>
+      <button class="icon-btn" id="demo-repeat" aria-label="Essai répéter">${I.repeat}</button>
+    </div>
+    <div class="menu-group">
+      ${BTN_ANIMS.map(([k, l, d]) => `<button class="menu-row anim-choice" data-a="${k}" style="width:100%"><span class="label" style="text-align:left"><b>${l}</b><br><span class="s">${d}</span></span>${k === btnAnim() ? '<span style="color:var(--accent)">✓</span>' : ''}</button>`).join('')}
+    </div>`;
   view.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => {
     localStorage.setItem('metroweb:theme', b.dataset.t);
     applyTheme();
     viewTheme();
   }));
+  view.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => {
+    localStorage.setItem('metroweb:btnAnim', b.dataset.a);
+    document.body.dataset.btnanim = b.dataset.a;
+    const y = window.scrollY;
+    viewTheme();
+    window.scrollTo(0, y);
+    animateBtn($('#demo-shuffle'), true);
+  }));
+  for (const id of ['demo-shuffle', 'demo-repeat']) {
+    $('#' + id).onclick = (e) => {
+      const b = e.currentTarget;
+      animateBtn(b, b.classList.toggle('active'));
+    };
+  }
+}
+
+/* ---------- animations des boutons Aléatoire / Répéter ---------- */
+const BTN_ANIMS = [
+  ['pop', 'Rebond', 'Le bouton se contracte puis rebondit en changeant de couleur.'],
+  ['spin', 'Rotation', 'Les flèches de Répéter font un tour ; celles d’Aléatoire se croisent.'],
+  ['ripple', 'Onde', 'Un cercle de la couleur du thème s’élargit autour du bouton.'],
+  ['dot', 'Point lumineux', 'Un petit point brillant apparaît sous le bouton activé.'],
+  ['none', 'Aucune', 'Simple changement de couleur.'],
+];
+const btnAnim = () => localStorage.getItem('metroweb:btnAnim') || 'pop';
+document.body.dataset.btnanim = btnAnim();
+function animateBtn(btn, on) {
+  btn.classList.remove('anim-on', 'anim-off');
+  void btn.offsetWidth;
+  btn.classList.add(on ? 'anim-on' : 'anim-off');
+  clearTimeout(btn._animT);
+  btn._animT = setTimeout(() => btn.classList.remove('anim-on', 'anim-off'), 700);
 }
 
 function viewAbout() {
@@ -1052,8 +1093,14 @@ $('#now-close').onclick = () => (history.state?.now ? history.back() : closeNow(
 $('#play').onclick = () => player.toggle();
 $('#next').onclick = () => player.next();
 $('#prev').onclick = () => player.prev();
-$('#shuffle').onclick = () => player.toggleShuffle();
-$('#repeat').onclick = () => player.cycleRepeat();
+$('#shuffle').onclick = (e) => {
+  player.toggleShuffle();
+  animateBtn(e.currentTarget, state.shuffle);
+};
+$('#repeat').onclick = (e) => {
+  player.cycleRepeat();
+  animateBtn(e.currentTarget, state.repeat !== 'off');
+};
 $('#now-like').onclick = () => {
   if (!state.current) return;
   toast(library.toggleLike(state.current) ? 'Ajouté aux titres aimés' : 'Retiré des titres aimés');
@@ -1165,7 +1212,7 @@ function updateNow() {
   $('#play').classList.toggle('playing', state.playing);
   $('#mini-play').innerHTML = icon;
   $('#shuffle').classList.toggle('active', state.shuffle);
-  $('#repeat').innerHTML = state.repeat === 'one' ? I.repeatOne : I.repeat;
+  if (!$('#repeat').innerHTML) $('#repeat').innerHTML = I.repeat;
   $('#repeat').classList.toggle('active', state.repeat !== 'off');
   document.querySelectorAll('.row.song').forEach((r) => r.classList.toggle('playing', registry[+r.dataset.i]?.id === s.id));
 }
