@@ -915,7 +915,7 @@ function viewSettings() {
       <p>YouTube Music bloque les requêtes venant d’un autre site. Sonae passe donc par un mini-proxy gratuit que vous déployez sur Cloudflare Workers (instructions dans le README du dépôt, dossier <code>proxy/</code>).</p>
     </div>`}
     <form class="form" id="sf">
-      ${nat ? '' : `<label>Adresse du proxy<input type="url" id="s-proxy" placeholder="https://metroweb-proxy.votre-nom.workers.dev" value="${esc(proxy)}"></label>`}
+      ${nat ? '' : `<label>Adresse du proxy<input type="url" id="s-proxy" placeholder="https://sonae-proxy.votre-nom.workers.dev" value="${esc(proxy)}"></label>`}
       <div class="actions" style="justify-content:flex-start;margin:0"><button class="btn primary">${nat ? 'Enregistrer' : 'Enregistrer et tester'}</button><span id="s-status" class="s"></span></div>
       <label class="picker">Langue des contenus${pickerHTML('s-hl', LANGS, settings.get('hl'), `Automatique (${esc(navigator.language)})`)}</label>
       <label class="picker">Pays${pickerHTML('s-gl', COUNTRIES, (settings.get('gl') || '').toUpperCase(), 'Automatique (pays de l’appareil)')}</label>

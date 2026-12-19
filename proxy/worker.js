@@ -1,4 +1,4 @@
-// Proxy pour MetroWeb — à déployer gratuitement sur Cloudflare Workers.
+// Proxy pour Sonae — à déployer gratuitement sur Cloudflare Workers.
 //
 //  POST /youtubei/v1/*   relaie l'API InnerTube de music.youtube.com (recherche, pages…)
 //  GET  /audio/<videoId> fournit l'audio du titre (AAC/m4a) pour une écoute écran verrouillé.
@@ -55,7 +55,7 @@ export default {
     if (allowed && origin !== allowed) return new Response('Origine non autorisée', { status: 403, headers: cors });
 
     if (request.method !== 'POST' || !url.pathname.startsWith('/youtubei/v1/')) {
-      return new Response('MetroWeb proxy OK', { status: url.pathname === '/' ? 200 : 404, headers: cors });
+      return new Response('Sonae proxy OK', { status: url.pathname === '/' ? 200 : 404, headers: cors });
     }
 
     const body = await request.text();
