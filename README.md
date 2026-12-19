@@ -191,7 +191,8 @@ Rappel : dans Safari sur iPhone, la musique s'arrête quand l'écran se verrouil
 
 - Il n'y a **pas de connexion à un compte Google** : favoris, playlists, éléments enregistrés et historique
   sont stockés **sur l'appareil**.
-- **Plus → Sauvegarde et transfert** permet d'exporter et d'importer ces données. L'import **ajoute** les
+- **Plus → Sauvegarde et transfert** permet d'exporter et d'importer ces données. Dans l'app iPhone,
+  l'export ouvre la feuille de partage d'iOS (Enregistrer dans Fichiers, AirDrop, Messages…). L'import **ajoute** les
   titres à ceux déjà présents, sans rien effacer ni créer de doublons.
 - L'app iPhone et la version Safari ont chacune leurs propres données.
 - Les sauvegardes de Musi (code de sauvegarde) ne sont pas lisibles : Musi ne propose aucun moyen public de
@@ -204,8 +205,6 @@ Rappel : dans Safari sur iPhone, la musique s'arrête quand l'écran se verrouil
   moment. Si un titre ne passe pas, l'app affiche un message et passe au suivant.
 - **Version web sur iPhone** : arrêt de la musique écran verrouillé (seule l'app iPhone l'évite).
 - **Audio direct par Cloudflare** : bloqué par YouTube (voir plus haut), désactivé par défaut.
-- **Export dans l'app iPhone** : le bouton Exporter ne permet pas encore d'enregistrer le fichier
-  (l'import fonctionne).
 - **Volume** : la barre règle le volume de Sonae en plus de celui de l'iPhone ; elle ne peut pas monter
   au-delà du volume réglé avec les boutons du téléphone.
 

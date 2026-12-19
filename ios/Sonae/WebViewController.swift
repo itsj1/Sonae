@@ -90,6 +90,9 @@ final class WebViewController: UIViewController, WKScriptMessageHandlerWithReply
         case "signing":
             replyHandler(Signing.info(), nil)
             return
+        case "share":
+            shareFile(name: body["name"] as? String ?? "sonae.json", text: body["text"] as? String ?? "", reply: replyHandler)
+            return
         default:
             replyHandler(nil, "Commande inconnue : \(cmd)")
             return
@@ -98,6 +101,26 @@ final class WebViewController: UIViewController, WKScriptMessageHandlerWithReply
     }
 
     /// iPhone → interface : window.__sonaeEvent({...}).
+    /// Feuille de partage iOS (Enregistrer dans Fichiers, AirDrop, Messages…) pour un fichier texte.
+    private func shareFile(name: String, text: String, reply: @escaping (Any?, String?) -> Void) {
+        let safeName = name.replacingOccurrences(of: "/", with: "-")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(safeName)
+        do {
+            try text.data(using: .utf8)?.write(to: url, options: .atomic)
+        } catch {
+            return reply(nil, error.localizedDescription)
+        }
+        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        sheet.popoverPresentationController?.sourceView = view
+        sheet.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 0, height: 0)
+        sheet.popoverPresentationController?.permittedArrowDirections = []
+        sheet.completionWithItemsHandler = { _, completed, _, _ in
+            try? FileManager.default.removeItem(at: url)
+            reply(completed, nil)
+        }
+        present(sheet, animated: true)
+    }
+
     private func send(_ event: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: event),
               let json = String(data: data, encoding: .utf8) else { return }

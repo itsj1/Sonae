@@ -794,9 +794,24 @@ function viewBackup() {
       <button class="menu-row" id="s-export" style="width:100%">${I.backup}<span class="label" style="text-align:left">Exporter une sauvegarde</span></button>
       <button class="menu-row" id="s-import" style="width:100%">${I.queue}<span class="label" style="text-align:left">Importer une sauvegarde</span></button>
     </div>`;
-  $('#s-export').onclick = () => {
-    const blob = new Blob([library.export()], { type: 'application/json' });
-    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'metroweb-sauvegarde.json' });
+  $('#s-export').onclick = async () => {
+    const text = library.export();
+    const name = `sonae-sauvegarde-${new Date().toISOString().slice(0, 10)}.json`;
+    // App iPhone : feuille de partage d'iOS (Enregistrer dans Fichiers, AirDrop, Messages…).
+    const r = await player.shareFile(name, text);
+    if (r?.done) return toast('Sauvegarde exportée');
+    if (r) return r.error && toast('Export impossible : ' + r.error);
+    // Navigateur : feuille de partage si disponible (Safari, Android), sinon téléchargement.
+    const file = new File([text], name, { type: 'application/json' });
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: 'Sauvegarde Sonae' });
+        return;
+      } catch (e) {
+        if (e.name === 'AbortError') return;
+      }
+    }
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: name });
     a.click();
   };
   $('#s-import').onclick = () => {

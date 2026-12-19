@@ -539,6 +539,16 @@ export async function signingInfo() {
   }
 }
 
+/** Ouvre la feuille de partage de l'iPhone pour un fichier. Renvoie null si l'app est trop ancienne. */
+export async function shareFile(name, text) {
+  if (!isNative) return null;
+  try {
+    return { done: !!(await bridge.postMessage({ cmd: 'share', name, text })) };
+  } catch (e) {
+    return /inconnue/i.test(e?.message || String(e)) ? null : { error: e?.message || String(e) };
+  }
+}
+
 let volumeSent = false;
 /** Volume de Sonae (0–100), en plus du volume de l'iPhone. Renvoie false si l'app iPhone est trop ancienne. */
 export async function setVolume(v) {
