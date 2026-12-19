@@ -406,7 +406,7 @@ body.now-open .mini { opacity: 0; transform: translateY(-14px); }
 #shuffle.active, #repeat.active { color: var(--accent); }
 .play-big {
   width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--accent); color: var(--on-accent); box-shadow: 0 8px 26px color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent); color: var(--on-accent);
 }
 .play-big svg { width: 40px; height: 40px; }
 
@@ -519,3 +519,11 @@ body.now-open .mini { opacity: 0; transform: translateY(-14px); }
 }
 [data-btnanim="dot"] :is(#shuffle, #repeat, .anim-demo .icon-btn).active::before { opacity: 1; transform: none; }
 [data-btnanim="dot"] .anim-demo .icon-btn::before { bottom: 6px; }
+
+/* Réglages : choix en liste (roulette sur iPhone) */
+.picker-box { position: relative; display: block; }
+.picker-box select { width: 100%; appearance: none; -webkit-appearance: none; padding-right: 40px; font-weight: 500; }
+.picker-box svg { position: absolute; right: 12px; top: 50%; width: 22px; height: 22px; margin-top: -11px; fill: var(--muted); transform: rotate(90deg); pointer-events: none; }
+.anim-choice { padding-top: 12px; padding-bottom: 12px; }
+.anim-choice .label { white-space: normal; min-width: 0; flex: 1; overflow: visible; text-overflow: clip; }
+.anim-choice .s { white-space: normal; display: inline; overflow: visible; }

@@ -793,27 +793,33 @@ function viewTheme() {
       <button class="menu-row" data-t="dynamic" style="width:100%">${I.album}<span class="label" style="text-align:left">Dynamique (couleur de la pochette)</span>${t === 'dynamic' ? '<span style="color:var(--accent)">✓</span>' : ''}</button>
     </div>
     <div class="menu-note">La couleur d’accent est utilisée pour les onglets, les boutons et l’écran de lecture.</div>
-    <h2 class="sub-h">Animation des boutons Aléatoire et Répéter</h2>
-    <div class="menu-note" style="margin-top:0">Choisissez un style, puis touchez les deux boutons d’essai.</div>
-    <div class="anim-demo" data-btnanim="${btnAnim()}">
-      <button class="icon-btn" id="demo-shuffle" aria-label="Essai aléatoire">${I.shuffle}</button>
-      <button class="icon-btn" id="demo-repeat" aria-label="Essai répéter">${I.repeat}</button>
-    </div>
     <div class="menu-group">
-      ${BTN_ANIMS.map(([k, l, d]) => `<button class="menu-row anim-choice" data-a="${k}" style="width:100%"><span class="label" style="text-align:left"><b>${l}</b><br><span class="s">${d}</span></span>${k === btnAnim() ? '<span style="color:var(--accent)">✓</span>' : ''}</button>`).join('')}
+      <a class="menu-row" href="#/theme/anim">${I.play}<span class="label">Animation des boutons</span><span class="s">${BTN_ANIMS.find(([k]) => k === btnAnim())?.[1] || ''}</span>${I.chevron}</a>
     </div>`;
   view.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => {
     localStorage.setItem('metroweb:theme', b.dataset.t);
     applyTheme();
     viewTheme();
   }));
+}
+
+function viewBtnAnim() {
+  setTitle('Animations');
+  view.innerHTML = `
+    <div class="menu-note">Animation jouée quand vous touchez Aléatoire ou Répéter dans l’écran de lecture. Choisissez un style, puis essayez-le avec les deux boutons.</div>
+    <div class="anim-demo">
+      <button class="icon-btn" id="demo-shuffle" aria-label="Essai aléatoire">${I.shuffle}</button>
+      <button class="icon-btn" id="demo-repeat" aria-label="Essai répéter">${I.repeat}</button>
+    </div>
+    <div class="menu-group" style="margin-top:0">
+      ${BTN_ANIMS.map(([k, l, d]) => `<button class="menu-row anim-choice" data-a="${k}" style="width:100%"><span class="label" style="text-align:left"><b>${l}</b>${k === 'pop' ? ' <span class="s">(par défaut)</span>' : ''}<br><span class="s">${d}</span></span>${k === btnAnim() ? '<span style="color:var(--accent)">✓</span>' : ''}</button>`).join('')}
+    </div>`;
   view.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => {
     localStorage.setItem('metroweb:btnAnim', b.dataset.a);
     document.body.dataset.btnanim = b.dataset.a;
-    const y = window.scrollY;
-    viewTheme();
-    window.scrollTo(0, y);
-    animateBtn($('#demo-shuffle'), true);
+    viewBtnAnim();
+    const demo = $('#demo-repeat');
+    animateBtn(demo, demo.classList.toggle('active'));
   }));
   for (const id of ['demo-shuffle', 'demo-repeat']) {
     $('#' + id).onclick = (e) => {
@@ -875,6 +881,30 @@ function viewLocal(id) {
   };
 }
 
+// Langues et pays proposés par YouTube Music (code → nom).
+const LANGS = [
+  ['fr', 'Français'], ['en', 'English'], ['es', 'Español'], ['de', 'Deutsch'], ['it', 'Italiano'],
+  ['pt', 'Português'], ['nl', 'Nederlands'], ['pl', 'Polski'], ['tr', 'Türkçe'], ['ar', 'العربية'],
+  ['ru', 'Русский'], ['uk', 'Українська'], ['ro', 'Română'], ['sv', 'Svenska'], ['el', 'Ελληνικά'],
+  ['hi', 'हिन्दी'], ['ja', '日本語'], ['ko', '한국어'], ['zh-CN', '中文 (简体)'], ['zh-TW', '中文 (繁體)'],
+];
+const COUNTRIES = [
+  ['FR', 'France'], ['BE', 'Belgique'], ['CH', 'Suisse'], ['LU', 'Luxembourg'], ['CA', 'Canada'],
+  ['MA', 'Maroc'], ['DZ', 'Algérie'], ['TN', 'Tunisie'], ['SN', 'Sénégal'], ['CI', 'Côte d’Ivoire'],
+  ['CM', 'Cameroun'], ['CD', 'RD Congo'], ['US', 'États-Unis'], ['GB', 'Royaume-Uni'], ['DE', 'Allemagne'],
+  ['ES', 'Espagne'], ['IT', 'Italie'], ['PT', 'Portugal'], ['NL', 'Pays-Bas'], ['BR', 'Brésil'],
+  ['MX', 'Mexique'], ['JP', 'Japon'], ['KR', 'Corée du Sud'], ['IN', 'Inde'],
+];
+/** Liste déroulante : sur iPhone, elle s'ouvre en roulette. */
+function pickerHTML(id, options, value, autoLabel) {
+  const known = !value || options.some(([k]) => k === value);
+  return `<span class="picker-box"><select id="${id}">
+    <option value="">${autoLabel}</option>
+    ${options.map(([k, l]) => `<option value="${k}" ${k === value ? 'selected' : ''}>${l}</option>`).join('')}
+    ${known ? '' : `<option value="${esc(value)}" selected>${esc(value)}</option>`}
+  </select>${I.chevron}</span>`;
+}
+
 function viewSettings() {
   setTitle('Réglages');
   const proxy = settings.get('proxy');
@@ -887,8 +917,8 @@ function viewSettings() {
     <form class="form" id="sf">
       ${nat ? '' : `<label>Adresse du proxy<input type="url" id="s-proxy" placeholder="https://metroweb-proxy.votre-nom.workers.dev" value="${esc(proxy)}"></label>`}
       <div class="actions" style="justify-content:flex-start;margin:0"><button class="btn primary">${nat ? 'Enregistrer' : 'Enregistrer et tester'}</button><span id="s-status" class="s"></span></div>
-      <label>Langue des contenus <small>(vide = langue de l’appareil : ${esc(navigator.language)})</small><input type="text" id="s-hl" placeholder="ex. fr" value="${esc(settings.get('hl'))}"></label>
-      <label>Pays <small>(vide = pays de l’appareil)</small><input type="text" id="s-gl" placeholder="ex. FR" value="${esc(settings.get('gl'))}"></label>
+      <label class="picker">Langue des contenus${pickerHTML('s-hl', LANGS, settings.get('hl'), `Automatique (${esc(navigator.language)})`)}</label>
+      <label class="picker">Pays${pickerHTML('s-gl', COUNTRIES, (settings.get('gl') || '').toUpperCase(), 'Automatique (pays de l’appareil)')}</label>
       <label class="switch">Radio automatique en fin de file <input type="checkbox" id="s-auto" ${state.autoplay ? 'checked' : ''}></label>
       ${nat ? '' : `<label class="switch"><span>Audio direct (expérimental) <small><br>Le son passe par votre proxy. Ne fonctionne pas si YouTube bloque l’hébergeur du proxy (cas de Cloudflare).</small></span> <input type="checkbox" id="s-direct" ${state.directAudio ? 'checked' : ''}></label>
       <label class="switch"><span>Garder l’écran allumé pendant la lecture <small><br>Solution la plus fiable si la musique se coupe quand le téléphone se verrouille.</small></span> <input type="checkbox" id="s-awake" ${state.keepScreenOn ? 'checked' : ''}></label>`}
@@ -904,8 +934,6 @@ function viewSettings() {
   $('#sf').onsubmit = async (e) => {
     e.preventDefault();
     if ($('#s-proxy')) settings.set('proxy', $('#s-proxy').value.trim());
-    settings.set('hl', $('#s-hl').value.trim());
-    settings.set('gl', $('#s-gl').value.trim().toUpperCase());
     homeCache = null;
     const st = $('#s-status');
     st.textContent = 'Test…';
@@ -916,6 +944,14 @@ function viewSettings() {
       st.textContent = '❌ ' + err.message;
     }
   };
+  // Langue et pays : enregistrés dès qu'on les choisit dans la roulette.
+  for (const [id, key] of [['s-hl', 'hl'], ['s-gl', 'gl']]) {
+    $('#' + id).onchange = (e) => {
+      settings.set(key, e.target.value);
+      homeCache = null;
+      toast('Enregistré — les contenus suivront ce réglage');
+    };
+  }
   $('#s-auto').onchange = (e) => player.setAutoplay(e.target.checked);
   $('#s-direct') && ($('#s-direct').onchange = (e) => player.setDirectAudio(e.target.checked));
   $('#s-awake') && ($('#s-awake').onchange = (e) => player.setKeepScreenOn(e.target.checked));
@@ -1033,7 +1069,7 @@ function route() {
     case 'smart': return viewSmart(parts[1]);
     case 'menu': return viewMenu();
     case 'backup': return viewBackup();
-    case 'theme': return viewTheme();
+    case 'theme': return parts[1] === 'anim' ? viewBtnAnim() : viewTheme();
     case 'about': return viewAbout();
     case 'collection': return viewCollection(parts[1]);
     case 'artist': return viewArtist(parts[1]);
