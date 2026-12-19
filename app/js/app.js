@@ -113,6 +113,110 @@ function errorHTML(e) {
   return `<div class="empty"><p>Impossible de charger le contenu.</p><p class="s">${esc(e.message)}</p><button class="btn" onclick="location.reload()">Réessayer</button></div>`;
 }
 
+/* ---------- glisser un titre vers la gauche : « J'aime » rapide ---------- */
+const swipe = { row: null, open: null, x: 0, y: 0, dx: 0, axis: null, suppress: 0 };
+const SWIPE_OPEN = 84;
+
+function swipeItem(row) {
+  return registry[+row.dataset.i];
+}
+function setSwipe(row, x, animate) {
+  row.classList.toggle('swipe-anim', !!animate);
+  row.style.transform = x ? `translate3d(${x}px, 0, 0)` : '';
+}
+function closeSwipe(row = swipe.open) {
+  if (!row) return;
+  setSwipe(row, 0, true);
+  if (swipe.open === row) swipe.open = null;
+  setTimeout(() => {
+    if (swipe.open !== row && swipe.row !== row) {
+      row.querySelector(':scope > .swipe-act')?.remove();
+      row.classList.remove('swipe-anim', 'swipe-pop');
+    }
+  }, 300);
+}
+function swipeAction(row) {
+  const item = swipeItem(row);
+  if (!item) return;
+  const liked = library.toggleLike(item);
+  toast(liked ? 'Ajouté à vos favoris' : 'Retiré de vos favoris');
+  updateNow();
+  row.classList.add('swipe-pop');
+  setTimeout(() => closeSwipe(row), 260);
+}
+
+view.addEventListener('touchstart', (e) => {
+  const row = e.target.closest('.row.song');
+  if (swipe.open && swipe.open !== row) closeSwipe();
+  // Dans les rangées qui défilent de côté (.grid), le geste sert déjà au défilement.
+  if (!row || row.closest('.grid') || e.target.closest('.swipe-act') || e.touches.length > 1) return;
+  swipe.row = row;
+  swipe.x = e.touches[0].clientX;
+  swipe.y = e.touches[0].clientY;
+  swipe.base = swipe.open === row ? -SWIPE_OPEN : 0;
+  swipe.dx = swipe.base;
+  swipe.axis = null;
+}, { passive: true });
+
+view.addEventListener('touchmove', (e) => {
+  const row = swipe.row;
+  if (!row) return;
+  const dx = e.touches[0].clientX - swipe.x;
+  const dy = e.touches[0].clientY - swipe.y;
+  if (!swipe.axis) {
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+    swipe.axis = Math.abs(dx) > Math.abs(dy) * 1.2 && (dx < 0 || swipe.base) ? 'x' : 'y';
+    if (swipe.axis === 'y') return void (swipe.row = null);
+    if (!row.querySelector(':scope > .swipe-act')) {
+      const liked = library.isLiked(swipeItem(row)?.id);
+      row.insertAdjacentHTML('beforeend', `<div class="swipe-act"><button type="button" aria-label="${liked ? 'Retirer des favoris' : 'Ajouter aux favoris'}">${liked ? I.heartOn : I.heart}<span>${liked ? 'Retirer' : 'J’aime'}</span></button></div>`);
+    }
+    row.classList.add('swiping');
+  }
+  if (swipe.axis !== 'x') return;
+  e.preventDefault();
+  let x = Math.min(0, swipe.base + dx);
+  const max = row.offsetWidth * 0.75;
+  if (-x > max) x = -max - (-x - max) * 0.2;
+  swipe.dx = x;
+  row.querySelector(':scope > .swipe-act').classList.toggle('armed', -x > row.offsetWidth * 0.45);
+  setSwipe(row, x, false);
+}, { passive: false });
+
+const swipeEnd = () => {
+  const row = swipe.row;
+  swipe.row = null;
+  if (!row || swipe.axis !== 'x') return;
+  row.classList.remove('swiping');
+  swipe.suppress = Date.now();
+  const dist = -swipe.dx;
+  if (dist > row.offsetWidth * 0.45) {
+    setSwipe(row, -row.offsetWidth * 0.3, true);
+    swipeAction(row);
+  } else if (dist > SWIPE_OPEN / 2) {
+    swipe.open = row;
+    setSwipe(row, -SWIPE_OPEN, true);
+  } else closeSwipe(row);
+};
+view.addEventListener('touchend', swipeEnd);
+view.addEventListener('touchcancel', swipeEnd);
+
+// Pendant un glissement, le toucher ne lance pas la musique.
+view.addEventListener('click', (e) => {
+  const act = e.target.closest('.swipe-act');
+  if (act) {
+    e.stopPropagation();
+    e.preventDefault();
+    return swipeAction(act.closest('.row'));
+  }
+  if (Date.now() - swipe.suppress < 400 || swipe.open) {
+    e.stopPropagation();
+    e.preventDefault();
+    closeSwipe();
+  }
+}, true);
+window.addEventListener('scroll', () => swipe.open && closeSwipe(), { passive: true });
+
 /* ---------- clics délégués ---------- */
 view.addEventListener('click', (e) => {
   const more = e.target.closest('[data-more]');
@@ -847,6 +951,9 @@ function route() {
   view.classList.remove('searching', 'suggesting');
   window.scrollTo(0, 0);
   closeNow();
+  view.classList.remove('view-enter');
+  void view.offsetWidth;
+  view.classList.add('view-enter');
   switch (root) {
     case 'search': return viewSearch(params);
     case 'playlists': return viewPlaylists();
@@ -874,19 +981,31 @@ let lastArt = '';
 let lyricsState = { id: null, lines: null };
 let nowOpen = false;
 
+let nowHideTimer = null;
 function openNow() {
-  if (!state.current) return;
+  if (!state.current || nowOpen) return;
   nowOpen = true;
-  now.classList.add('open');
+  clearTimeout(nowHideTimer);
+  now.style.transform = '';
+  now.classList.add('shown');
   now.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('now-open');
+  // Une image à l'état fermé, puis l'animation vers l'état ouvert.
+  now.getBoundingClientRect();
+  requestAnimationFrame(() => nowOpen && now.classList.add('open'));
   if (!history.state?.now) history.pushState({ now: true }, '');
-  renderQueue();
+  // La file est construite après l'animation pour qu'elle reste fluide.
+  setTimeout(() => nowOpen && renderQueue(), 520);
 }
 function closeNow() {
   if (!nowOpen) return;
   nowOpen = false;
-  now.classList.remove('open');
+  now.classList.remove('open', 'dragging');
+  now.style.transform = '';
   now.setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('now-open');
+  clearTimeout(nowHideTimer);
+  nowHideTimer = setTimeout(() => !nowOpen && now.classList.remove('shown'), 380);
 }
 window.addEventListener('popstate', () => nowOpen && closeNow());
 
@@ -959,16 +1078,36 @@ volEl.oninput = async () => {
   }
 };
 
-// Balayer vers le bas pour fermer l'écran de lecture.
-let startY = null;
+// Balayer vers le bas pour fermer l'écran de lecture : l'écran suit le doigt.
+let drag = null;
 now.addEventListener('touchstart', (e) => {
   if (e.target.closest('.pane-queue, .pane-lyrics, input')) return;
-  startY = e.touches[0].clientY;
+  drag = { y: e.touches[0].clientY, t: performance.now(), dy: 0, active: false };
 }, { passive: true });
-now.addEventListener('touchend', (e) => {
-  if (startY != null && e.changedTouches[0].clientY - startY > 110) $('#now-close').click();
-  startY = null;
-});
+now.addEventListener('touchmove', (e) => {
+  if (!drag) return;
+  const dy = e.touches[0].clientY - drag.y;
+  if (!drag.active && dy > 8) {
+    drag.active = true;
+    now.classList.add('dragging');
+  }
+  if (!drag.active) return;
+  e.preventDefault();
+  drag.dy = Math.max(0, dy);
+  now.style.transform = `translate3d(0, ${drag.dy}px, 0)`;
+}, { passive: false });
+const endDrag = () => {
+  if (!drag) return;
+  const { dy, t, active } = drag;
+  drag = null;
+  if (!active) return;
+  now.classList.remove('dragging');
+  const fast = dy / (performance.now() - t) > 0.6;
+  if (dy > 140 || (fast && dy > 40)) $('#now-close').click();
+  else now.style.transform = '';
+};
+now.addEventListener('touchend', endDrag);
+now.addEventListener('touchcancel', endDrag);
 
 function updateNow() {
   const s = state.current;

@@ -66,6 +66,14 @@ main {
   padding: calc(56px + var(--safe-t)) 0 calc(var(--nav-h) + var(--mini-h) + var(--safe-b) + 20px);
   outline: none;
   max-width: 1100px; margin: 0 auto;
+  overflow-x: clip;
+}
+/* Changement de page : apparition douce. */
+.view-enter { animation: view-in .28s cubic-bezier(.22, 1, .36, 1); }
+@keyframes view-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) {
+  .view-enter { animation: none; }
+  .now, .now.open, .now * { transition-duration: .01s !important; transition-delay: 0s !important; }
 }
 
 /* ---------- onglets du bas ---------- */
@@ -313,11 +321,30 @@ code { background: var(--surface-2); padding: 1px 6px; border-radius: 5px; font-
   position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column;
   padding: calc(8px + var(--safe-t)) 22px calc(18px + var(--safe-b));
   background: #000;
-  transform: translateY(100%); visibility: hidden;
-  transition: transform .32s cubic-bezier(.2,.8,.2,1), visibility 0s .32s;
-  overflow: hidden;
+  transform: translate3d(0, 100%, 0); visibility: hidden;
+  transition: transform .34s cubic-bezier(.4, 0, .9, .6);
+  overflow: hidden; will-change: transform;
 }
-.now.open { transform: none; visibility: visible; transition: transform .32s cubic-bezier(.2,.8,.2,1); }
+/* .shown : présent à l'écran (le temps de l'animation) ; .open : en place. */
+.now.shown { visibility: visible; }
+.now.open { transform: none; transition: transform .5s cubic-bezier(.22, 1, .36, 1); }
+.now.dragging { transition: none; }
+/* Le contenu arrive en léger décalé pendant l'ouverture. */
+.now .now-head, .now .now-body, .now .now-info, .now .seek, .now .volume, .now .controls {
+  transition: opacity .2s, transform .2s;
+}
+.now:not(.open) .now-body { opacity: .4; transform: scale(.9); }
+.now:not(.open) :is(.now-info, .seek, .volume, .controls) { opacity: 0; transform: translateY(26px); }
+.now.open :is(.now-head, .now-body, .now-info, .seek, .volume, .controls) { transition: opacity .45s ease-out, transform .55s cubic-bezier(.22, 1, .36, 1); }
+.now.open .now-body { transition-delay: .05s; }
+.now.open .now-info { transition-delay: .1s; }
+.now.open .seek { transition-delay: .14s; }
+.now.open .volume { transition-delay: .17s; }
+.now.open .controls { transition-delay: .2s; }
+.now.dragging * { transition: none !important; }
+/* Mini-lecteur : léger retrait pendant que l'écran de lecture est ouvert. */
+.mini { transition: opacity .3s, transform .4s cubic-bezier(.22, 1, .36, 1); }
+body.now-open .mini { opacity: 0; transform: translateY(-14px); }
 .now-bg {
   position: absolute; inset: -20%; z-index: -1; background-size: cover; background-position: center;
   filter: blur(70px) saturate(1.3) brightness(.35); opacity: .9; transition: background-image .4s;
@@ -427,3 +454,17 @@ code { background: var(--surface-2); padding: 1px 6px; border-radius: 5px; font-
 .volume[hidden] { display: none; }
 .volume svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
 .volume input { flex: 1; accent-color: var(--accent); height: 22px; margin: 0; }
+
+/* Glisser un titre vers la gauche : « J'aime » rapide. */
+.row.swiping { transition: none !important; }
+.row.swipe-anim { transition: transform .28s cubic-bezier(.22, 1, .36, 1); }
+.swipe-act {
+  position: absolute; top: 0; bottom: 0; left: 100%; width: 2000px;
+  display: flex; align-items: center; padding-left: 14px;
+  background: var(--accent); color: var(--on-accent, #fff); font-size: 12px; font-weight: 700;
+}
+.swipe-act button { width: 64px; display: grid; justify-items: center; gap: 2px; color: inherit; font: inherit; }
+.swipe-act svg { width: 24px; height: 24px; fill: currentColor; transition: transform .2s; }
+.swipe-act.armed svg { transform: scale(1.25); }
+.row.swipe-pop .swipe-act svg { animation: heart-pop .35s; }
+@keyframes heart-pop { 50% { transform: scale(1.5); } }
