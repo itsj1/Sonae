@@ -74,7 +74,7 @@ function rowHTML(item, { num, showThumb = true, extra = '' } = {}) {
   const sub = item.type === 'song' ? artistLine(item) : item.subtitle;
   return `<div class="row ${item.type}${playing}${num != null ? ' numbered' : ''}" data-i="${i}">
     ${num != null ? `<span class="num">${num}</span>` : ''}
-    ${showThumb ? `<img loading="lazy" src="${esc(item.thumb)}" alt="">` : ''}
+    ${showThumb ? `<img loading="lazy" decoding="async" src="${esc(item.thumb)}" alt="">` : ''}
     <div class="meta"><div class="t">${esc(item.title)}</div><div class="s">${esc(sub)}</div></div>
     ${item.duration ? `<span class="dur">${fmt(item.duration)}</span>` : ''}
     ${extra}
@@ -549,38 +549,69 @@ function viewFavorites() {
   const az = $('#az');
   if (az) {
     // Toucher ou glisser sur l'index : la lettre est déduite de la hauteur du doigt.
+    // Toutes les mesures sont faites une seule fois au début du geste : pendant le glissement,
+    // on ne fait plus que défiler (aucun calcul de mise en page), pour rester fluide même très vite.
     const spans = [...az.querySelectorAll('[data-l]')];
+    const bubble = document.createElement('div');
+    bubble.className = 'az-bubble';
+    document.body.append(bubble);
     let lastL = null;
-    const jump = (y) => {
+    let geo = null;
+    let hideBubble = null;
+    const measure = () => {
       const a = spans[0].getBoundingClientRect(), z = spans.at(-1).getBoundingClientRect();
-      const k = Math.max(0, Math.min(spans.length - 1, Math.floor(((y - a.top) / (z.bottom - a.top)) * spans.length)));
+      const topbar = $('.topbar').offsetHeight;
+      const targets = {};
+      for (const l of present) {
+        const head = document.getElementById('sec-' + (l === '#' ? 'num' : l));
+        // Les bandeaux sont « collants » : on se repère sur le premier titre qui suit.
+        const row = head?.nextElementSibling;
+        if (row) targets[l] = row.getBoundingClientRect().top + window.scrollY - head.offsetHeight - topbar;
+      }
+      geo = { top: a.top, h: z.bottom - a.top, targets };
+    };
+    const jump = (y) => {
+      if (!geo) measure();
+      const k = Math.max(0, Math.min(spans.length - 1, Math.floor(((y - geo.top) / geo.h) * spans.length)));
       const from = LETTERS.indexOf(spans[k].dataset.l);
       const l = LETTERS.slice(from).find((x) => present.has(x)) || [...present].pop();
       if (l === lastL) return;
+      spans.forEach((sp) => sp.classList.toggle('on', sp.dataset.l === l));
       lastL = l;
-      const head = document.getElementById('sec-' + (l === '#' ? 'num' : l));
-      if (!head) return;
-      // Les bandeaux de lettre sont « collants » : une fois dépassés, leur position affichée est fausse.
-      // On se repère donc sur le premier titre qui suit le bandeau.
-      const row = head.nextElementSibling;
-      window.scrollTo(0, row.getBoundingClientRect().top + window.scrollY - head.offsetHeight - $('.topbar').offsetHeight);
+      bubble.textContent = l;
+      bubble.classList.add('on');
+      if (geo.targets[l] != null) window.scrollTo({ top: geo.targets[l], behavior: 'instant' });
     };
-    // Écran tactile : on bloque le défilement et la sélection de texte pendant le geste.
+    const start = () => {
+      lastL = null;
+      geo = null;
+      clearTimeout(hideBubble);
+    };
+    const stop = () => {
+      geo = null;
+      hideBubble = setTimeout(() => {
+        bubble.classList.remove('on');
+        spans.forEach((sp) => sp.classList.remove('on'));
+      }, 350);
+    };
+    // Écran tactile : une seule mise à jour par image affichée ; on bloque le défilement de la page.
     let pendingY = null;
     const queue = (y) => {
       if (pendingY == null) requestAnimationFrame(() => { jump(pendingY); pendingY = null; });
       pendingY = y;
     };
-    az.addEventListener('touchstart', (e) => { e.preventDefault(); lastL = null; queue(e.touches[0].clientY); }, { passive: false });
+    az.addEventListener('touchstart', (e) => { e.preventDefault(); start(); queue(e.touches[0].clientY); }, { passive: false });
     az.addEventListener('touchmove', (e) => { e.preventDefault(); queue(e.touches[0].clientY); }, { passive: false });
+    az.addEventListener('touchend', stop);
+    az.addEventListener('touchcancel', stop);
     // Souris (ordinateur).
     az.addEventListener('mousedown', (e) => {
       e.preventDefault();
-      lastL = null;
+      start();
       jump(e.clientY);
       const mv = (ev) => jump(ev.clientY);
       window.addEventListener('mousemove', mv);
-      window.addEventListener('mouseup', () => window.removeEventListener('mousemove', mv), { once: true });
+      window.addEventListener('mouseup', () => { window.removeEventListener('mousemove', mv); stop(); }, { once: true });
     });
     az.addEventListener('click', (e) => e.stopPropagation());
   }
@@ -944,6 +975,7 @@ function route() {
   lastTab = TAB_OF[root] || lastTab;
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === lastTab));
   $('#back').hidden = ['favorites', 'playlists', 'search', 'menu'].includes(root);
+  document.querySelectorAll('.az-bubble').forEach((b) => b.remove());
   closeTopSearch();
   $('#top-action').innerHTML = '';
   $('#top-left').innerHTML = '';

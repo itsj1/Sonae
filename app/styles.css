@@ -468,3 +468,15 @@ body.now-open .mini { opacity: 0; transform: translateY(-14px); }
 .swipe-act.armed svg { transform: scale(1.25); }
 .row.swipe-pop .swipe-act svg { animation: heart-pop .35s; }
 @keyframes heart-pop { 50% { transform: scale(1.5); } }
+
+/* Index A–Z : défilement rapide plus fluide. */
+.compact .row { content-visibility: auto; contain-intrinsic-size: auto 60px; }
+.az-index span.on { color: var(--text); transform: scale(1.25); }
+.az-index span { transition: transform .12s; }
+.az-bubble {
+  position: fixed; left: 50%; top: 42%; z-index: 30; width: 84px; height: 84px; margin: -42px 0 0 -42px;
+  display: grid; place-items: center; border-radius: 22px;
+  background: rgba(44, 44, 46, .92); color: var(--accent); font-size: 44px; font-weight: 800;
+  opacity: 0; transform: scale(.85); transition: opacity .2s, transform .2s; pointer-events: none;
+}
+.az-bubble.on { opacity: 1; transform: none; }
