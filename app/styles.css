@@ -553,7 +553,7 @@ body.now-open .mini { opacity: 0; transform: translateY(-14px); }
 .cert[hidden] { display: none; }
 .cert-top { display: flex; flex-direction: column; gap: 2px; font-weight: 700; }
 .cert-top .s, .cert > .s { white-space: normal; font-size: 13px; }
-.cert-time { font-size: 30px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; letter-spacing: -.5px; }
+.cert-time { font-size: 24px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; letter-spacing: -.5px; }
 .cert-bar { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
 .cert-bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width 1s linear; }
 .cert.warn .cert-time, .cert.warn .cert-bar i { color: #ff453a; background-color: transparent; }

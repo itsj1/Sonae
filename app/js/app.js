@@ -745,8 +745,7 @@ async function mountCertCard() {
   box.innerHTML = `
     <div class="cert-top"><span>Validité de l’app</span><span class="s">jusqu’au ${end.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })} à ${end.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span></div>
     <div class="cert-time" id="cert-time"></div>
-    <div class="cert-bar"><i id="cert-bar"></i></div>
-    <div class="s">Renouvelez avec Sideloadly avant la fin : vos favoris sont conservés.</div>`;
+    <div class="cert-bar"><i id="cert-bar"></i></div>`;
   const tick = () => {
     if (!document.body.contains(box)) return clearInterval(certTimer);
     const left = info.expires - Date.now();
