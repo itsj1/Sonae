@@ -4,6 +4,12 @@ import WebKit
 /// Affiche l'interface Sonae (la PWA) et fait le lien avec l'iPhone :
 /// l'interface envoie ses commandes via window.webkit.messageHandlers.sonae.postMessage(...).
 final class WebViewController: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate {
+    // Toujours à la verticale sur iPhone.
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        UIDevice.current.userInterfaceIdiom == .phone ? .portrait : .all
+    }
+    override var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation { .portrait }
+
     private var webView: WKWebView!
     private let player = NativePlayer()
     private let startURL: URL = {

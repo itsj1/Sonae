@@ -7,7 +7,7 @@
   "scope": "./",
   "id": "./",
   "display": "standalone",
-  "orientation": "any",
+  "orientation": "portrait",
   "background_color": "#000000",
   "theme_color": "#000000",
   "categories": ["music", "entertainment"],

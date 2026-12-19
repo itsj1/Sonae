@@ -1196,7 +1196,7 @@ volEl.oninput = async () => {
 // Balayer vers le bas pour fermer l'écran de lecture : l'écran suit le doigt.
 let drag = null;
 now.addEventListener('touchstart', (e) => {
-  if (e.target.closest('.pane-queue, .pane-lyrics, input')) return;
+  if (e.target.closest('.pane-queue, .pane-lyrics, input, .art-box')) return;
   drag = { y: e.touches[0].clientY, t: performance.now(), dy: 0, active: false };
 }, { passive: true });
 now.addEventListener('touchmove', (e) => {
@@ -1224,6 +1224,36 @@ const endDrag = () => {
 now.addEventListener('touchend', endDrag);
 now.addEventListener('touchcancel', endDrag);
 
+// Pochette en 3D : elle s'incline en suivant le doigt, puis revient en place avec un léger rebond.
+const artBox = $('.art-box');
+let tiltRect = null;
+const tilt = (x, y) => {
+  const px = Math.min(1, Math.max(0, (x - tiltRect.left) / tiltRect.width));
+  const py = Math.min(1, Math.max(0, (y - tiltRect.top) / tiltRect.height));
+  artBox.style.setProperty('--ry', `${((px - 0.5) * 26).toFixed(2)}deg`);
+  artBox.style.setProperty('--rx', `${((0.5 - py) * 26).toFixed(2)}deg`);
+  artBox.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`);
+  artBox.style.setProperty('--my', `${(py * 100).toFixed(1)}%`);
+};
+artBox.addEventListener('pointerdown', (e) => {
+  if (now.classList.contains('video')) return;
+  tiltRect = artBox.getBoundingClientRect();
+  artBox.setPointerCapture?.(e.pointerId);
+  artBox.classList.add('tilting');
+  artBox.style.setProperty('--press', '1.04');
+  tilt(e.clientX, e.clientY);
+});
+artBox.addEventListener('pointermove', (e) => tiltRect && tilt(e.clientX, e.clientY));
+const untilt = () => {
+  if (!tiltRect) return;
+  tiltRect = null;
+  artBox.classList.remove('tilting');
+  for (const k of ['--rx', '--ry', '--press', '--mx', '--my']) artBox.style.removeProperty(k);
+};
+artBox.addEventListener('pointerup', untilt);
+artBox.addEventListener('pointercancel', untilt);
+artBox.addEventListener('lostpointercapture', untilt);
+
 function updateNow() {
   const s = state.current;
   $('#mini').hidden = !s;
@@ -1246,6 +1276,7 @@ function updateNow() {
   const icon = state.playing ? I.pause : I.play;
   $('#play').innerHTML = icon;
   $('#play').classList.toggle('playing', state.playing);
+  now.classList.toggle('paused', !state.playing && !state.buffering);
   $('#mini-play').innerHTML = icon;
   $('#shuffle').classList.toggle('active', state.shuffle);
   if (!$('#repeat').innerHTML) $('#repeat').innerHTML = I.repeat;
