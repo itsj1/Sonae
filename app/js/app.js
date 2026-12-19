@@ -1154,7 +1154,7 @@ function updateNow() {
     lastArt = art;
     $('#mini-art').src = s.thumb;
     $('#now-art').src = art;
-    $('#now-bg').style.backgroundImage = `url("${art}")`;
+    paintNowBackground(art);
     if (themeName() === 'dynamic') applyAccent(art);
   }
   const liked = library.isLiked(s.id);
@@ -1278,6 +1278,41 @@ function syncLyrics(force) {
 }
 
 /* Couleur d'accent tirée de la pochette, comme le thème dynamique de Metrolist. */
+/** Couleur moyenne de la pochette → dégradé de fond de l'écran de lecture. */
+function paintNowBackground(url) {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  const neutral = () => {
+    now.style.removeProperty('--now-top');
+    now.style.removeProperty('--now-mid');
+  };
+  img.onload = () => {
+    if (lastArt !== url) return;
+    try {
+      const c = document.createElement('canvas');
+      c.width = c.height = 16;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, 16, 16);
+      const d = ctx.getImageData(0, 0, 16, 16).data;
+      // Moyenne pondérée par la saturation : la teinte dominante, pas le gris des bords.
+      let r = 0, g = 0, b = 0, w = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const [, s, l] = rgbToHsl(d[i], d[i + 1], d[i + 2]);
+        const k = 0.15 + s * (1 - Math.abs(l - 0.5) * 1.4);
+        r += d[i] * k; g += d[i + 1] * k; b += d[i + 2] * k; w += k;
+      }
+      const [h, s] = rgbToHsl(r / w, g / w, b / w);
+      const hue = Math.round(h * 360), sat = Math.round(Math.min(s, 0.6) * 100);
+      now.style.setProperty('--now-top', `hsl(${hue} ${sat}% 26%)`);
+      now.style.setProperty('--now-mid', `hsl(${hue} ${Math.round(sat * 0.8)}% 11%)`);
+    } catch {
+      neutral();
+    }
+  };
+  img.onerror = neutral;
+  img.src = url;
+}
+
 function applyAccent(url) {
   const img = new Image();
   img.crossOrigin = 'anonymous';
