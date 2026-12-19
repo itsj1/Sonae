@@ -87,6 +87,9 @@ final class WebViewController: UIViewController, WKScriptMessageHandlerWithReply
         case "prev": player.previous()
         case "repeat": player.setRepeat(body["mode"] as? String ?? "off")
         case "volume": player.setVolume(Float(number("value")))
+        case "signing":
+            replyHandler(Signing.info(), nil)
+            return
         default:
             replyHandler(nil, "Commande inconnue : \(cmd)")
             return

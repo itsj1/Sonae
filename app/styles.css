@@ -547,3 +547,14 @@ body.now-open .mini { opacity: 0; transform: translateY(-14px); }
 .anim-choice { padding-top: 12px; padding-bottom: 12px; }
 .anim-choice .label { white-space: normal; min-width: 0; flex: 1; overflow: visible; text-overflow: clip; }
 .anim-choice .s { white-space: normal; display: inline; overflow: visible; }
+
+/* Validité de l'app iPhone */
+.cert { margin: 16px; padding: 16px; border-radius: 14px; background: var(--surface); display: grid; gap: 8px; }
+.cert[hidden] { display: none; }
+.cert-top { display: flex; flex-direction: column; gap: 2px; font-weight: 700; }
+.cert-top .s, .cert > .s { white-space: normal; font-size: 13px; }
+.cert-time { font-size: 30px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; letter-spacing: -.5px; }
+.cert-bar { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.cert-bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width 1s linear; }
+.cert.warn .cert-time, .cert.warn .cert-bar i { color: #ff453a; background-color: transparent; }
+.cert.warn .cert-bar i { background: #ff453a; }

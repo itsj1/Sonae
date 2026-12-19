@@ -724,10 +724,56 @@ function viewSmart(kind) {
 
 /* ---------- onglet Plus ---------- */
 
+/* ---------- validité de l'app iPhone (certificat de 7 jours) ---------- */
+let signing; // promesse partagée : la lecture du certificat ne se fait qu'une fois
+const getSigning = () => (signing ??= player.signingInfo());
+let certTimer = null;
+const two = (n) => String(n).padStart(2, '0');
+function certText(ms) {
+  if (ms <= 0) return 'Expirée — renouvelez l’app avec Sideloadly';
+  const s = Math.floor(ms / 1000);
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  return `${d} j ${two(h)} h ${two(m)} min ${two(s % 60)} s`;
+}
+async function mountCertCard() {
+  const info = await getSigning();
+  const box = $('#cert');
+  if (!info || !box) return;
+  const total = info.created ? info.expires - info.created : 7 * 86400e3;
+  const end = new Date(info.expires);
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="cert-top"><span>Validité de l’app</span><span class="s">jusqu’au ${end.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })} à ${end.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span></div>
+    <div class="cert-time" id="cert-time"></div>
+    <div class="cert-bar"><i id="cert-bar"></i></div>
+    <div class="s">Renouvelez avec Sideloadly avant la fin : vos favoris sont conservés.</div>`;
+  const tick = () => {
+    if (!document.body.contains(box)) return clearInterval(certTimer);
+    const left = info.expires - Date.now();
+    $('#cert-time').textContent = certText(left);
+    $('#cert-bar').style.width = `${Math.max(0, Math.min(100, (left / total) * 100))}%`;
+    box.classList.toggle('warn', left < 2 * 86400e3);
+  };
+  clearInterval(certTimer);
+  tick();
+  // Mise à jour chaque seconde, seulement tant que cette page est affichée.
+  certTimer = setInterval(tick, 1000);
+}
+// Rappel à l'ouverture quand il reste moins de 2 jours.
+if (player.isNative) {
+  setTimeout(async () => {
+    const info = await getSigning();
+    if (!info) return;
+    const left = info.expires - Date.now();
+    if (left < 2 * 86400e3) toast(left <= 0 ? 'L’app a expiré : renouvelez-la avec Sideloadly' : `L’app expire dans ${certText(left).replace(/ \d+ s$/, '').replace(/ \d+ min$/, '')} — pensez à la renouveler`);
+  }, 2500);
+}
+
 function viewMenu() {
   setTitle('Plus');
   const row = (href, icon, label) => `<a class="menu-row" href="${href}">${icon}<span class="label">${label}</span><span class="chev">${I.chevron}</span></a>`;
   view.innerHTML = `
+    <div class="cert" id="cert" hidden></div>
     <div class="menu-group">
       ${row('#/backup', I.backup, 'Sauvegarde et transfert')}
       ${row('#/settings', I.gear, 'Réglages')}
@@ -737,6 +783,7 @@ function viewMenu() {
       ${row('#/smart/recent', I.history, 'Historique d’écoute')}
       ${row('#/about', I.info, 'À propos')}
     </div>`;
+  mountCertCard();
 }
 
 function viewBackup() {

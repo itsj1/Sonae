@@ -528,6 +528,17 @@ export function cycleRepeat() {
   persist();
 }
 
+/** Validité de la signature de l'app iPhone : { expires, created } en millisecondes, ou null. */
+export async function signingInfo() {
+  if (!isNative) return null;
+  try {
+    const r = await bridge.postMessage({ cmd: 'signing' });
+    return r?.available ? r : null;
+  } catch {
+    return null; // app iPhone trop ancienne
+  }
+}
+
 let volumeSent = false;
 /** Volume de Sonae (0–100), en plus du volume de l'iPhone. Renvoie false si l'app iPhone est trop ancienne. */
 export async function setVolume(v) {
