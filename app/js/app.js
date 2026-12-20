@@ -1099,7 +1099,9 @@ let lastTab = 'favorites';
 let curRoot = 'favorites';
 let lastLikedCount = -1;
 
-function route() {
+function route(e) {
+  // Retour (flèche ou geste) vers l'entrée d'historique de l'écran de lecture : on le rouvre.
+  const reopenNow = e?.type === 'hashchange' && history.state?.now && state.current;
   const [path, qs] = location.hash.slice(1).split('?');
   const params = new URLSearchParams(qs || '');
   const parts = (path || '/').split('/').filter(Boolean).map(decodeURIComponent);
@@ -1121,6 +1123,7 @@ function route() {
   view.classList.remove('searching', 'suggesting');
   window.scrollTo(0, 0);
   closeNow();
+  if (reopenNow) setTimeout(openNow, 60);
   view.classList.remove('view-enter');
   void view.offsetWidth;
   view.classList.add('view-enter');
@@ -1605,3 +1608,14 @@ applyTheme();
 player.restore();
 updateNow();
 route();
+
+// Comme une vraie app : pas de menu contextuel, de sélection, de glisser ni de zoom à deux doigts
+// (les champs de saisie gardent la sélection et le copier-coller).
+{
+  const editable = (t) => t instanceof Element && t.closest('input, textarea, select, [contenteditable="true"]');
+  for (const type of ['contextmenu', 'selectstart', 'dragstart']) {
+    document.addEventListener(type, (e) => { if (!editable(e.target)) e.preventDefault(); }, { capture: true });
+  }
+  for (const type of ['gesturestart', 'gesturechange']) document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+}

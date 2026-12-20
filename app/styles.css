@@ -26,8 +26,15 @@ html { height: 100%; }
 html, button, a, input { touch-action: manipulation; }
 body { margin: 0; min-height: 100%; }
 /* Pas de sélection de texte au toucher sur les éléments d'interface (les champs de saisie restent normaux). */
-.row, .card, .tabs, .mini, .letter-head, .shuffle-bar, .topbar h1, .menu-row, .chip, .now-tabs, .controls, .now-info, .hero, .top-card {
+/* Comportement d'application : pas de sélection, de loupe, de menu copier/coller ni d'aperçu de lien
+   au toucher long, pas de glisser d'images. Seuls les champs de saisie restent sélectionnables. */
+*, *::before, *::after {
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+img, a { -webkit-user-drag: none; }
+input, textarea, select, [contenteditable="true"] {
+  -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
 }
 body {
   background: var(--bg);
