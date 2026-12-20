@@ -40,6 +40,17 @@ final class NativePlayer: NSObject {
     private var artwork: (url: String, image: MPMediaItemArtwork)?
     private var currentDuration: Double = 0
 
+    // Surveillance : relance la lecture si le flux se bloque ou si la fin d'un titre passe inaperçue.
+    private var wantsToPlay = false
+    private var loading = false
+    private var watchdog: Timer?
+    private var stallSince: Date?
+    private var lastPosition: Double = -1
+    private var samePositionSince = Date()
+    private var noItemSince: Date?
+    private var recoveries = 0
+    private var recoveryTrackId: String?
+
     override init() {
         super.init()
         player.automaticallyWaitsToMinimizeStalling = true
@@ -63,6 +74,12 @@ final class NativePlayer: NSObject {
         NotificationCenter.default.addObserver(self, selector: #selector(itemEnded(_:)), name: .AVPlayerItemDidPlayToEndTime, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(itemFailed(_:)), name: .AVPlayerItemFailedToPlayToEndTime, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(interrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(routeChanged(_:)), name: AVAudioSession.routeChangeNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(mediaServicesReset), name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.checkHealth() }
+        RunLoop.main.add(timer, forMode: .common)
+        watchdog = timer
     }
 
     private var current: Item? { items.indices.contains(index) ? items[index] : nil }
@@ -102,12 +119,24 @@ final class NativePlayer: NSObject {
     }
 
     func play() {
-        if player.currentItem == nil, current != nil { return playIndex(index, start: 0, autoplay: true) }
-        try? AVAudioSession.sharedInstance().setActive(true)
+        wantsToPlay = true
+        if player.currentItem == nil, current != nil, !loading { return playIndex(index, start: 0, autoplay: true) }
+        activateSession()
         player.play()
     }
 
-    func pause() { player.pause() }
+    func pause() {
+        wantsToPlay = false
+        player.pause()
+    }
+
+    private func activateSession() {
+        let session = AVAudioSession.sharedInstance()
+        if session.category != .playback {
+            try? session.setCategory(.playback, mode: .default, policy: .longFormAudio)
+        }
+        try? session.setActive(true)
+    }
 
     func seek(_ seconds: Double) {
         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
@@ -128,6 +157,7 @@ final class NativePlayer: NSObject {
         } else if repeatMode == "all", !items.isEmpty {
             playIndex(0, start: 0, autoplay: true)
         } else {
+            wantsToPlay = false
             onEvent?(["type": "queueEnd"])
         }
     }
@@ -145,6 +175,9 @@ final class NativePlayer: NSObject {
         let token = UUID()
         loadToken = token
         currentDuration = item.duration
+        wantsToPlay = autoplay
+        loading = true
+        resetHealth(keepRecoveries: recoveryTrackId == item.id)
         dropQueuedNext()
         player.pause()
         player.removeAllItems()
@@ -157,13 +190,14 @@ final class NativePlayer: NSObject {
                 let stream = try await InnerTube.audioStream(videoId: item.id)
                 await MainActor.run {
                     guard let self, self.loadToken == token else { return }
+                    self.loading = false
                     let playerItem = self.makeItem(stream.url, id: item.id)
                     if let duration = stream.duration { self.currentDuration = duration }
                     self.player.actionAtItemEnd = self.repeatMode == "one" ? .pause : .advance
                     self.player.insert(playerItem, after: nil)
                     if start > 0 { self.player.seek(to: CMTime(seconds: start, preferredTimescale: 600)) }
                     if autoplay {
-                        try? AVAudioSession.sharedInstance().setActive(true)
+                        self.activateSession()
                         self.player.play()
                     }
                     self.updateNowPlaying()
@@ -172,6 +206,7 @@ final class NativePlayer: NSObject {
             } catch {
                 await MainActor.run {
                     guard let self, self.loadToken == token else { return }
+                    self.loading = false
                     self.onEvent?(["type": "error", "index": newIndex, "message": "\(error.localizedDescription) — titre suivant"])
                     if autoplay {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
@@ -251,19 +286,131 @@ final class NativePlayer: NSObject {
     }
 
     @objc private func itemFailed(_ note: Notification) {
+        guard let failed = note.object as? AVPlayerItem else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.onEvent?(["type": "error", "index": self.index, "message": "Lecture interrompue — titre suivant"])
-            self.next()
+            guard let self, failed === self.player.currentItem else { return }
+            // Flux coupé en cours de route (lien expiré, réseau) : reprise au même endroit.
+            self.finishOrRecover(atEnd: false, reason: "flux interrompu")
         }
     }
 
     @objc private func interrupted(_ note: Notification) {
         guard let info = note.userInfo,
               let raw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
-              AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
-        let options = AVAudioSession.InterruptionOptions(rawValue: info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
-        if options.contains(.shouldResume) { play() }
+              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if type == .began {
+                // Appel, alarme, autre app : iOS met en pause, la surveillance ne doit pas relancer.
+                self.wantsToPlay = false
+                return
+            }
+            let options = AVAudioSession.InterruptionOptions(rawValue: info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+            if options.contains(.shouldResume) { self.play() }
+        }
+    }
+
+    /// Écouteurs débranchés / Bluetooth déconnecté : pause franche plutôt qu'une lecture muette.
+    @objc private func routeChanged(_ note: Notification) {
+        guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
+        DispatchQueue.main.async { [weak self] in self?.pause() }
+    }
+
+    /// Le service audio d'iOS a redémarré : on reconstruit la lecture au même endroit.
+    @objc private func mediaServicesReset() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.current != nil else { return }
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio)
+            let position = self.player.currentTime().seconds
+            self.playIndex(self.index, start: position.isFinite ? position : 0, autoplay: self.wantsToPlay)
+        }
+    }
+
+    // MARK: - Surveillance
+
+    private func resetHealth(keepRecoveries: Bool) {
+        stallSince = nil
+        noItemSince = nil
+        lastPosition = -1
+        samePositionSince = Date()
+        if !keepRecoveries {
+            recoveries = 0
+            recoveryTrackId = current?.id
+        }
+    }
+
+    /// Vérifiée chaque seconde : flux bloqué, lien expiré, fin de titre ratée.
+    private func checkHealth() {
+        guard wantsToPlay, !loading, current != nil else {
+            stallSince = nil
+            noItemSince = nil
+            samePositionSince = Date()
+            return
+        }
+        let now = Date()
+        let position = player.currentTime().seconds
+        let atEnd = currentDuration > 0 && position.isFinite && position >= currentDuration - 1.5
+
+        guard let item = player.currentItem else {
+            // Plus rien dans le lecteur alors qu'on devrait jouer.
+            let since = noItemSince ?? now
+            noItemSince = since
+            if now.timeIntervalSince(since) > 3 { finishOrRecover(atEnd: true, reason: "fin du titre") }
+            return
+        }
+        noItemSince = nil
+
+        if item.status == .failed {
+            return finishOrRecover(atEnd: false, reason: "lien audio refusé")
+        }
+
+        if position.isFinite, abs(position - lastPosition) > 0.2 {
+            lastPosition = position
+            samePositionSince = now
+        }
+        let frozenFor = now.timeIntervalSince(samePositionSince)
+
+        switch player.timeControlStatus {
+        case .playing:
+            stallSince = nil
+            if frozenFor > 4 { finishOrRecover(atEnd: atEnd, reason: "lecture figée") }
+        case .waitingToPlayAtSpecifiedRate:
+            let since = stallSince ?? now
+            stallSince = since
+            if atEnd, now.timeIntervalSince(since) > 3 { finishOrRecover(atEnd: true, reason: "fin du titre") }
+            else if now.timeIntervalSince(since) > 12 { finishOrRecover(atEnd: false, reason: "connexion perdue") }
+        case .paused:
+            stallSince = nil
+            // Fin de titre sans passage au suivant (pause automatique ou notification perdue).
+            if atEnd, frozenFor > 3 { finishOrRecover(atEnd: true, reason: "fin du titre") }
+        @unknown default:
+            break
+        }
+    }
+
+    private func finishOrRecover(atEnd: Bool, reason: String) {
+        resetHealth(keepRecoveries: true)
+        if atEnd {
+            if repeatMode == "one" {
+                seek(0)
+                player.play()
+            } else {
+                next()
+            }
+            return
+        }
+        // Reprise au même endroit avec un lien audio neuf (deux essais), sinon titre suivant.
+        if recoveries < 2 {
+            recoveries += 1
+            recoveryTrackId = current?.id
+            let position = player.currentTime().seconds
+            onEvent?(["type": "error", "index": index, "message": "Reprise de la lecture (\(reason))…"])
+            playIndex(index, start: position.isFinite ? max(0, position - 1) : 0, autoplay: true)
+        } else {
+            onEvent?(["type": "error", "index": index, "message": "Titre illisible (\(reason)) — titre suivant"])
+            next()
+        }
     }
 
     private func emitState() {

@@ -25,7 +25,8 @@ export const state = {
   keepScreenOn: !!localStorage.getItem('metroweb:keepScreenOn'),
   directAudio: localStorage.getItem('metroweb:directAudio') === '1',
   engine: 'audio', // moteur du titre en cours : 'audio' ou 'yt'
-  volume: Math.min(100, Math.max(0, Number(localStorage.getItem('metroweb:volume') ?? 100))),
+  // Un volume presque nul enregistré par erreur donnerait une lecture « muette » : on repart à 100 %.
+  volume: ((v) => (Number.isFinite(v) && v >= 5 ? Math.min(100, v) : 100))(Number(localStorage.getItem('metroweb:volume') ?? 100)),
   get current() {
     return this.queue[this.index] || null;
   },
