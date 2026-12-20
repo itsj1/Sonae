@@ -37,6 +37,11 @@ final class NativePlayer: NSObject {
     /// Titre suivant déjà inséré dans la file d'AVQueuePlayer (enchaînement sans coupure).
     private var queuedNext: (index: Int, id: String, item: AVPlayerItem)?
     private var itemIds: [ObjectIdentifier: String] = [:]
+    /// Durée réelle de chaque titre, donnée par YouTube. L'iPhone estime parfois mal celle du flux
+    /// (jusqu'au double) : c'est toujours cette valeur qui fait foi.
+    private var itemDurations: [ObjectIdentifier: Double] = [:]
+    /// Titre déjà terminé « à la main » (fin atteinte selon la vraie durée).
+    private var endedManually: ObjectIdentifier?
     private var artwork: (url: String, image: MPMediaItemArtwork)?
     private var currentDuration: Double = 0
 
@@ -58,10 +63,14 @@ final class NativePlayer: NSObject {
 
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
             guard let self else { return }
-            let duration = self.player.currentItem?.duration.seconds
-            if let duration, duration.isFinite, duration > 0 { self.currentDuration = duration }
-            self.onEvent?(["type": "time", "position": time.seconds, "duration": self.currentDuration,
+            // Durée estimée par l'iPhone : seulement si YouTube n'en a donné aucune.
+            if self.currentDuration <= 0, let d = self.player.currentItem?.duration.seconds, d.isFinite, d > 0 {
+                self.currentDuration = d
+            }
+            let position = min(time.seconds, self.currentDuration > 0 ? self.currentDuration : time.seconds)
+            self.onEvent?(["type": "time", "position": position, "duration": self.currentDuration,
                            "index": self.index, "id": self.current?.id ?? ""])
+            self.checkRealEnd(time.seconds)
         }
 
         observations.append(player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
@@ -139,6 +148,9 @@ final class NativePlayer: NSObject {
     }
 
     func seek(_ seconds: Double) {
+        endedManually = nil
+        var seconds = max(0, seconds)
+        if currentDuration > 1 { seconds = min(seconds, currentDuration - 0.5) }
         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             self?.updateNowPlaying()
         }
@@ -177,13 +189,14 @@ final class NativePlayer: NSObject {
         currentDuration = item.duration
         wantsToPlay = autoplay
         loading = true
+        endedManually = nil
         resetHealth(keepRecoveries: recoveryTrackId == item.id)
         dropQueuedNext()
         player.pause()
         player.removeAllItems()
         sendTrack()
         onEvent?(["type": "state", "playing": false, "buffering": true])
-        updateNowPlaying()
+        updateNowPlaying(elapsed: start)
 
         Task { [weak self] in
             do {
@@ -191,7 +204,7 @@ final class NativePlayer: NSObject {
                 await MainActor.run {
                     guard let self, self.loadToken == token else { return }
                     self.loading = false
-                    let playerItem = self.makeItem(stream.url, id: item.id)
+                    let playerItem = self.makeItem(stream.url, id: item.id, duration: stream.duration ?? item.duration)
                     if let duration = stream.duration { self.currentDuration = duration }
                     self.player.actionAtItemEnd = self.repeatMode == "one" ? .pause : .advance
                     self.player.insert(playerItem, after: nil)
@@ -200,7 +213,7 @@ final class NativePlayer: NSObject {
                         self.activateSession()
                         self.player.play()
                     }
-                    self.updateNowPlaying()
+                    self.updateNowPlaying(elapsed: start)
                     self.prepareNext()
                 }
             } catch {
@@ -219,11 +232,15 @@ final class NativePlayer: NSObject {
         }
     }
 
-    private func makeItem(_ url: URL, id: String) -> AVPlayerItem {
-        let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": InnerTube.visionUserAgent]])
+    private func makeItem(_ url: URL, id: String, duration: Double) -> AVPlayerItem {
+        let asset = AVURLAsset(url: url, options: [
+            "AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": InnerTube.visionUserAgent],
+            AVURLAssetPreferPreciseDurationAndTimingKey: true,
+        ])
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = 30
         itemIds[ObjectIdentifier(item)] = id
+        if duration > 0 { itemDurations[ObjectIdentifier(item)] = duration }
         return item
     }
 
@@ -240,7 +257,7 @@ final class NativePlayer: NSObject {
                 guard let self, self.loadToken == token, self.queuedNext == nil,
                       self.items.indices.contains(nextIndex), self.items[nextIndex].id == nextItem.id,
                       let currentItem = self.player.currentItem else { return }
-                let playerItem = self.makeItem(stream.url, id: nextItem.id)
+                let playerItem = self.makeItem(stream.url, id: nextItem.id, duration: stream.duration ?? nextItem.duration)
                 if self.player.canInsert(playerItem, after: currentItem) {
                     self.player.insert(playerItem, after: currentItem)
                     self.queuedNext = (nextIndex, nextItem.id, playerItem)
@@ -265,16 +282,33 @@ final class NativePlayer: NSObject {
         } else if let found = items.firstIndex(where: { $0.id == queued.id }) {
             index = found
         }
-        currentDuration = items.indices.contains(index) ? items[index].duration : 0
+        currentDuration = itemDurations[ObjectIdentifier(queued.item)] ?? (items.indices.contains(index) ? items[index].duration : 0)
+        endedManually = nil
         sendTrack()
-        updateNowPlaying()
+        updateNowPlaying(elapsed: 0)
         prepareNext()
+    }
+
+    /// Fin du titre selon sa vraie durée : on enchaîne sans attendre la fin (parfois fausse) du flux.
+    private func checkRealEnd(_ position: Double) {
+        guard currentDuration > 1, position.isFinite, position >= currentDuration - 0.3,
+              let item = player.currentItem, endedManually != ObjectIdentifier(item),
+              player.timeControlStatus != .paused else { return }
+        endedManually = ObjectIdentifier(item)
+        if repeatMode == "one" {
+            seek(0)
+            player.play()
+        } else if let queued = queuedNext, player.items().contains(queued.item) {
+            player.advanceToNextItem()
+        } else {
+            next()
+        }
     }
 
     @objc private func itemEnded(_ note: Notification) {
         guard let ended = note.object as? AVPlayerItem, ended === player.currentItem || itemIds[ObjectIdentifier(ended)] == current?.id else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+            guard let self, self.endedManually != ObjectIdentifier(ended) else { return }
             if self.repeatMode == "one" {
                 self.seek(0)
                 self.player.play()
@@ -439,7 +473,9 @@ final class NativePlayer: NSObject {
         }
     }
 
-    private func updateNowPlaying() {
+    /// `elapsed` : position à afficher quand on vient de changer de titre (l'iPhone peut encore
+    /// renvoyer celle du titre précédent pendant un instant).
+    private func updateNowPlaying(elapsed: Double? = nil) {
         guard let item = current else {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             return
@@ -449,11 +485,17 @@ final class NativePlayer: NSObject {
             MPMediaItemPropertyArtist: item.artist,
             MPMediaItemPropertyAlbumTitle: item.album,
             MPMediaItemPropertyPlaybackDuration: currentDuration,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: max(0, player.currentTime().seconds.isFinite ? player.currentTime().seconds : 0),
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: nowPlayingPosition(elapsed),
             MPNowPlayingInfoPropertyPlaybackRate: player.timeControlStatus == .playing ? 1.0 : 0.0,
         ]
         if let art = artwork, art.url == item.thumb { info[MPMediaItemPropertyArtwork] = art.image } else { loadArtwork(for: item) }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    private func nowPlayingPosition(_ elapsed: Double?) -> Double {
+        let t = elapsed ?? player.currentTime().seconds
+        guard t.isFinite else { return 0 }
+        return currentDuration > 0 ? min(max(0, t), currentDuration) : max(0, t)
     }
 
     private func loadArtwork(for item: Item) {

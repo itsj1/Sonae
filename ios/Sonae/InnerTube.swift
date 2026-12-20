@@ -107,8 +107,10 @@ enum InnerTube {
         guard let link = chosen?["url"] as? String, let url = URL(string: link) else {
             throw Failure(message: "Aucun flux audio compatible")
         }
+        // Durée précise du flux choisi (en ms), sinon durée arrondie de la vidéo.
         let details = json["videoDetails"] as? [String: Any]
-        let duration = (details?["lengthSeconds"] as? String).flatMap(Double.init)
+        let precise = (chosen?["approxDurationMs"] as? String).flatMap(Double.init).map { $0 / 1000 }
+        let duration = precise ?? (details?["lengthSeconds"] as? String).flatMap(Double.init)
         return AudioStream(url: url, duration: duration)
     }
 }
