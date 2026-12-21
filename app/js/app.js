@@ -957,66 +957,89 @@ const COUNTRIES = [
   ['MX', 'Mexique'], ['JP', 'Japon'], ['KR', 'Corée du Sud'], ['IN', 'Inde'],
 ];
 /** Liste déroulante : sur iPhone, elle s'ouvre en roulette. */
-function pickerHTML(id, options, value, autoLabel) {
-  const known = !value || options.some(([k]) => k === value);
-  return `<span class="picker-box"><select id="${id}">
-    <option value="">${autoLabel}</option>
-    ${options.map(([k, l]) => `<option value="${k}" ${k === value ? 'selected' : ''}>${l}</option>`).join('')}
-    ${known ? '' : `<option value="${esc(value)}" selected>${esc(value)}</option>`}
-  </select>${I.chevron}</span>`;
-}
-
 function viewSettings() {
   setTitle('Réglages');
-  const proxy = settings.get('proxy');
   const nat = player.isNative;
+  const label = (opts, v, auto) => (v && opts.find(([k]) => k === v)?.[1]) || v || auto;
+  // Ligne avec une roulette : le <select> invisible couvre toute la ligne, la valeur s'affiche à droite.
+  const pick = (id, title, opts, v, auto) => `<label class="set-row">
+      <span class="set-label">${title}</span>
+      <span class="set-value" id="${id}-v">${esc(label(opts, v, auto))}</span>${I.chevron}
+      <select id="${id}"><option value="">${esc(auto)}</option>${opts.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('')}${v && !opts.some(([k]) => k === v) ? `<option value="${esc(v)}" selected>${esc(v)}</option>` : ''}</select>
+    </label>`;
+  const toggle = (id, title, on) => `<label class="set-row">
+      <span class="set-label">${title}</span>
+      <input type="checkbox" class="ios-switch" id="${id}" ${on ? 'checked' : ''}>
+    </label>`;
+  const hl = settings.get('hl') || '';
+  const gl = (settings.get('gl') || '').toUpperCase();
   view.innerHTML = `
-    ${nat ? '<div class="card-box"><h3>App iPhone</h3><p>L’iPhone contacte YouTube Music directement : aucun proxy n’est nécessaire, et la lecture continue écran verrouillé.</p></div>' : `<div class="card-box">
-      <h3>Proxy YouTube Music</h3>
-      <p>YouTube Music bloque les requêtes venant d’un autre site. Sonae passe donc par un mini-proxy gratuit que vous déployez sur Cloudflare Workers (instructions dans le README du dépôt, dossier <code>proxy/</code>).</p>
-    </div>`}
-    <form class="form" id="sf">
-      ${nat ? '' : `<label>Adresse du proxy<input type="url" id="s-proxy" placeholder="https://sonae-proxy.votre-nom.workers.dev" value="${esc(proxy)}"></label>`}
-      <div class="actions" style="justify-content:flex-start;margin:0"><button class="btn primary">${nat ? 'Enregistrer' : 'Enregistrer et tester'}</button><span id="s-status" class="s"></span></div>
-      <label class="picker">Langue des contenus${pickerHTML('s-hl', LANGS, settings.get('hl'), `Automatique (${esc(navigator.language)})`)}</label>
-      <label class="picker">Pays${pickerHTML('s-gl', COUNTRIES, (settings.get('gl') || '').toUpperCase(), 'Automatique (pays de l’appareil)')}</label>
-      <label class="switch">Radio automatique en fin de file <input type="checkbox" id="s-auto" ${state.autoplay ? 'checked' : ''}></label>
-      ${nat ? '' : `<label class="switch"><span>Audio direct (expérimental) <small><br>Le son passe par votre proxy. Ne fonctionne pas si YouTube bloque l’hébergeur du proxy (cas de Cloudflare).</small></span> <input type="checkbox" id="s-direct" ${state.directAudio ? 'checked' : ''}></label>
-      <label class="switch"><span>Garder l’écran allumé pendant la lecture <small><br>Solution la plus fiable si la musique se coupe quand le téléphone se verrouille.</small></span> <input type="checkbox" id="s-awake" ${state.keepScreenOn ? 'checked' : ''}></label>`}
-    </form>
-    ${nat ? '' : `<div class="card-box">
-      <h3>Installer sur l’écran d’accueil</h3>
-      <p><b>Android (Chrome)</b> : menu ⋮ → « Ajouter à l’écran d’accueil » / « Installer l’application ».</p>
-      <p><b>iPhone (Safari)</b> : bouton Partager → « Sur l’écran d’accueil ».</p>
-      <p><b>Ordinateur (Chrome/Edge)</b> : icône d’installation dans la barre d’adresse.</p>
-      ${deferredInstall ? '<div class="actions" style="justify-content:flex-start"><button class="btn primary" id="s-install">Installer maintenant</button></div>' : ''}
+    <div class="set-section">
+      <div class="set-head">Contenus</div>
+      <div class="set-group">
+        ${pick('s-hl', 'Langue', LANGS, hl, 'Automatique')}
+        ${pick('s-gl', 'Pays', COUNTRIES, gl, 'Automatique')}
+      </div>
+      <div class="set-foot"><b>Langue</b> : langue des textes de YouTube Music (noms des rubriques, catégories, suggestions de recherche). Les titres des morceaux restent dans leur langue d’origine.<br><b>Pays</b> : ce qui vous est proposé — tendances, classements, nouveautés et suggestions de votre pays, ainsi que les titres disponibles dans ce pays.</div>
+    </div>
+    <div class="set-section">
+      <div class="set-head">Lecture</div>
+      <div class="set-group">
+        ${toggle('s-auto', 'Radio automatique en fin de file', state.autoplay)}
+        ${nat ? '' : toggle('s-awake', 'Garder l’écran allumé', state.keepScreenOn)}
+        ${nat ? '' : toggle('s-direct', 'Audio direct (expérimental)', state.directAudio)}
+      </div>
+      <div class="set-foot">Quand la file est terminée, la radio enchaîne avec des titres similaires.${nat ? '' : ' « Garder l’écran allumé » évite que la musique se coupe au verrouillage dans le navigateur.'}</div>
+    </div>
+    ${nat ? '' : `<div class="set-section">
+      <div class="set-head">Connexion</div>
+      <div class="set-group">
+        <label class="set-row set-input"><span class="set-label">Proxy</span><input type="url" id="s-proxy" placeholder="https://….workers.dev" value="${esc(settings.get('proxy'))}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <button class="set-row" id="s-test"><span class="set-label accent">Tester la connexion</span><span class="set-value" id="s-status"></span></button>
+      </div>
+      <div class="set-foot">Adresse de votre relais Cloudflare (voir le dossier <code>proxy/</code> du dépôt). Enregistrée automatiquement.</div>
+    </div>
+    <div class="set-section">
+      <div class="set-head">Installer sur l’écran d’accueil</div>
+      <div class="set-group">
+        ${deferredInstall ? '<button class="set-row" id="s-install"><span class="set-label accent">Installer maintenant</span></button>' : ''}
+        <div class="set-row"><span class="set-label">iPhone (Safari)</span><span class="set-value">Partager → Sur l’écran d’accueil</span></div>
+        <div class="set-row"><span class="set-label">Android (Chrome)</span><span class="set-value">⋮ → Installer l’application</span></div>
+      </div>
     </div>`}
 `;
-  $('#sf').onsubmit = async (e) => {
-    e.preventDefault();
-    if ($('#s-proxy')) settings.set('proxy', $('#s-proxy').value.trim());
-    homeCache = null;
-    const st = $('#s-status');
-    st.textContent = 'Test…';
-    try {
-      const r = await api.suggestions('a');
-      st.textContent = r.length ? '✅ Connexion OK' : '⚠️ Réponse vide';
-    } catch (err) {
-      st.textContent = '❌ ' + err.message;
-    }
-  };
   // Langue et pays : enregistrés dès qu'on les choisit dans la roulette.
-  for (const [id, key] of [['s-hl', 'hl'], ['s-gl', 'gl']]) {
+  for (const [id, key, opts] of [['s-hl', 'hl', LANGS], ['s-gl', 'gl', COUNTRIES]]) {
     $('#' + id).onchange = (e) => {
       settings.set(key, e.target.value);
+      $('#' + id + '-v').textContent = label(opts, e.target.value, 'Automatique');
       homeCache = null;
-      toast('Enregistré — les contenus suivront ce réglage');
+      toast('Enregistré');
     };
   }
   $('#s-auto').onchange = (e) => player.setAutoplay(e.target.checked);
   $('#s-direct') && ($('#s-direct').onchange = (e) => player.setDirectAudio(e.target.checked));
   $('#s-awake') && ($('#s-awake').onchange = (e) => player.setKeepScreenOn(e.target.checked));
   $('#s-install') && ($('#s-install').onclick = () => deferredInstall.prompt());
+  const test = async () => {
+    const st = $('#s-status');
+    st.textContent = 'Test…';
+    try {
+      const r = await api.suggestions('a');
+      st.textContent = r.length ? '✅ OK' : '⚠️ Réponse vide';
+    } catch (err) {
+      st.textContent = '❌ ' + err.message;
+    }
+  };
+  if ($('#s-proxy')) {
+    $('#s-proxy').onchange = (e) => {
+      settings.set('proxy', e.target.value.trim());
+      homeCache = null;
+      test();
+    };
+    $('#s-proxy').onkeydown = (e) => e.key === 'Enter' && e.target.blur();
+    $('#s-test').onclick = test;
+  }
 }
 
 /* ---------- feuilles d'options ---------- */
