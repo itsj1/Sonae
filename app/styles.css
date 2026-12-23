@@ -593,3 +593,9 @@ body.now-open .mini { opacity: 0; transform: translateY(-14px); }
 
 /* Le bouton « J'aime » dépasse de la ligne : la ligne glissée doit être dessinée entièrement. */
 .compact .row.swiping, .compact .row.swipe-anim, .compact .row:has(> .swipe-act) { content-visibility: visible; contain: none; }
+
+/* Paroles non synchronisées : même police et même taille, sans surlignage. */
+#lyrics.unsynced { padding: 18px 4px 30vh; }
+#lyrics.unsynced p { color: rgba(255,255,255,.88); cursor: default; }
+#lyrics.unsynced p.gap { margin: 0 0 10px; }
+#lyrics .unsynced-note { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 18px; }

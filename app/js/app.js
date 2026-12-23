@@ -1465,8 +1465,13 @@ async function loadLyrics() {
     } catch {}
   }
   if (lyricsState.id !== s.id) return;
-  box.className = 'plain';
-  box.innerHTML = plain ? `${esc(plain)}<div class="src">Paroles : ${src}</div>` : '<div class="empty">Paroles indisponibles</div>';
+  // Paroles non synchronisées : même typographie que les synchronisées, toutes les lignes allumées.
+  box.className = plain ? 'unsynced' : '';
+  box.innerHTML = plain
+    ? '<div class="unsynced-note">Paroles non synchronisées</div>' +
+      plain.split('\n').map((l) => (l.trim() ? `<p>${esc(l.trim())}</p>` : '<p class="gap"></p>')).join('') +
+      `<div class="src">Paroles : ${src}</div>`
+    : '<div class="empty">Paroles indisponibles</div>';
 }
 
 $('#lyrics').onclick = (e) => {

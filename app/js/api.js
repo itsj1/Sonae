@@ -378,22 +378,58 @@ export async function ytLyrics(lyricsId) {
   return '';
 }
 
-/** Paroles synchronisées via LRCLIB (également utilisé par Metrolist). */
+/** Paroles via LRCLIB (également utilisé par Metrolist) : on préfère toujours une version synchronisée. */
+const cleanTitle = (t = '') =>
+  t.replace(/\s*[([][^)\]]*(feat|ft\.|with|avec|prod|remix|version|clip|audio|lyrics?|paroles?|official)[^)\]]*[)\]]/gi, '')
+    .replace(/\s+(feat\.?|ft\.?)\s.*$/i, '').replace(/^[\p{L}]\.\s+(?=\S)/u, '').trim();
+const norm = (t = '') => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
 export async function lrclib(song) {
-  const q = new URLSearchParams({ track_name: song.title, artist_name: song.artists?.[0]?.name || song.subtitle?.split(' • ')[0] || '' });
-  if (song.duration) q.set('duration', String(song.duration));
-  try {
-    let res = await fetch(`https://lrclib.net/api/get?${q}`);
-    if (!res.ok) {
-      res = await fetch(`https://lrclib.net/api/search?${new URLSearchParams({ q: `${song.title} ${q.get('artist_name')}` })}`);
-      if (!res.ok) return null;
-      const list = await res.json();
-      return list.find((l) => l.syncedLyrics) || list[0] || null;
+  const artists = (song.artists?.length ? song.artists.map((a) => a.name) : [song.subtitle?.split(' • ')[0] || '']).filter(Boolean);
+  const title = cleanTitle(song.title);
+  const dur = song.duration || 0;
+  // Une seconde tentative si le réseau flanche (404 = vraiment absent, pas de nouvel essai).
+  const get = async (url, tries = 2) => {
+    try {
+      const r = await fetch(url);
+      if (r.ok) return await r.json();
+      if (r.status === 404 || tries <= 1) return null;
+    } catch {
+      if (tries <= 1) return null;
     }
-    return await res.json();
-  } catch {
-    return null;
+    await new Promise((res) => setTimeout(res, 600));
+    return get(url, tries - 1);
+  };
+  // 1) Correspondance exacte (titre, artiste, durée).
+  const q = new URLSearchParams({ track_name: title, artist_name: artists[0] || '' });
+  if (dur) q.set('duration', String(Math.round(dur)));
+  const exact = await get(`https://lrclib.net/api/get?${q}`);
+  if (exact?.syncedLyrics) return exact;
+  // 2) Recherche plus large : on garde le meilleur résultat synchronisé (même titre, artiste et durée proches).
+  const queries = [
+    { track_name: title, artist_name: artists[0] || '' },
+    ...artists.slice(1, 3).map((a) => ({ track_name: title, artist_name: a })),
+    { q: `${title} ${artists[0] || ''}` },
+  ];
+  const seen = new Map();
+  for (const params of queries) {
+    const list = await get(`https://lrclib.net/api/search?${new URLSearchParams(params)}`);
+    for (const r of list || []) seen.set(r.id, r);
+    if ([...seen.values()].some((r) => r.syncedLyrics && norm(cleanTitle(r.trackName)) === norm(title))) break;
   }
+  const want = norm(title);
+  const names = artists.map(norm);
+  const score = (r) => {
+    let sc = 0;
+    if (norm(cleanTitle(r.trackName)) === want) sc += 4;
+    else if (norm(r.trackName).includes(want)) sc += 2;
+    else return -1;
+    if (names.some((n) => n && norm(r.artistName).includes(n))) sc += 3;
+    if (dur && r.duration) sc += Math.abs(r.duration - dur) <= 3 ? 2 : Math.abs(r.duration - dur) <= 10 ? 1 : -2;
+    return sc;
+  };
+  const ranked = [...seen.values()].map((r) => [score(r), r]).filter(([sc]) => sc >= 5).sort((x, y) => y[0] - x[0]);
+  return ranked.find(([, r]) => r.syncedLyrics)?.[1] || exact || ranked.find(([, r]) => r.plainLyrics)?.[1] || null;
 }
 
 export function parseLrc(lrc) {
