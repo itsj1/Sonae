@@ -590,3 +590,6 @@ body.now-open .mini { opacity: 0; transform: translateY(-14px); }
   box-shadow: 0 2px 4px rgba(0,0,0,.3); transition: transform .25s cubic-bezier(.3,.7,.4,1); }
 .ios-switch:checked { background: var(--accent); }
 .ios-switch:checked::after { transform: translateX(20px); }
+
+/* Le bouton « J'aime » dépasse de la ligne : la ligne glissée doit être dessinée entièrement. */
+.compact .row.swiping, .compact .row.swipe-anim, .compact .row:has(> .swipe-act) { content-visibility: visible; contain: none; }

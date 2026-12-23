@@ -116,6 +116,8 @@ function errorHTML(e) {
 /* ---------- glisser un titre vers la gauche : « J'aime » rapide ---------- */
 const swipe = { row: null, open: null, x: 0, y: 0, dx: 0, axis: null, suppress: 0 };
 const SWIPE_OPEN = 84;
+// Dans les Favoris, la barre des lettres couvre le bord droit : le bouton s'ouvre plus loin.
+const openDist = (row) => (row.closest('.compact') ? 122 : SWIPE_OPEN);
 
 function swipeItem(row) {
   return registry[+row.dataset.i];
@@ -153,7 +155,7 @@ view.addEventListener('touchstart', (e) => {
   swipe.row = row;
   swipe.x = e.touches[0].clientX;
   swipe.y = e.touches[0].clientY;
-  swipe.base = swipe.open === row ? -SWIPE_OPEN : 0;
+  swipe.base = swipe.open === row ? -openDist(row) : 0;
   swipe.dx = swipe.base;
   swipe.axis = null;
 }, { passive: true });
@@ -193,9 +195,9 @@ const swipeEnd = () => {
   if (dist > row.offsetWidth * 0.45) {
     setSwipe(row, -row.offsetWidth * 0.3, true);
     swipeAction(row);
-  } else if (dist > SWIPE_OPEN / 2) {
+  } else if (dist > openDist(row) / 2) {
     swipe.open = row;
-    setSwipe(row, -SWIPE_OPEN, true);
+    setSwipe(row, -openDist(row), true);
   } else closeSwipe(row);
 };
 view.addEventListener('touchend', swipeEnd);
@@ -815,14 +817,26 @@ function viewBackup() {
     a.click();
   };
   $('#s-import').onclick = () => {
-    const inp = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/json' });
+    // Le champ reste dans la page : sur iPhone, un champ détaché peut être libéré avant le choix du fichier.
+    let inp = $('#import-file');
+    if (!inp) {
+      inp = Object.assign(document.createElement('input'), { type: 'file', id: 'import-file', hidden: true });
+      document.body.append(inp);
+    }
+    // Pas de filtre strict : un fichier reçu par mail peut perdre son type « JSON ».
+    inp.accept = '.json,application/json,text/json,text/plain';
+    inp.value = '';
     inp.onchange = async () => {
+      const file = inp.files?.[0];
+      if (!file) return;
       try {
-        const n = library.import(await inp.files[0].text());
+        const n = library.import(await file.text());
         toast(n ? `Sauvegarde importée : ${n} titre${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''} aux favoris` : 'Sauvegarde importée');
-        viewBackup();
-      } catch {
-        toast('Fichier invalide');
+        if (curRoot === 'backup') viewBackup();
+      } catch (err) {
+        toast(err?.message === 'vide' ? 'Ce fichier ne contient aucune donnée Sonae' : 'Fichier invalide');
+      } finally {
+        inp.value = '';
       }
     };
     inp.click();

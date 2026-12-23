@@ -114,7 +114,9 @@ export const library = {
   },
   // Fusion : ce qui est déjà sur l'appareil est conservé, les éléments importés absents sont ajoutés.
   import(json) {
-    const data = JSON.parse(json);
+    // Retire un éventuel marqueur BOM ajouté par certaines messageries.
+    const data = JSON.parse(String(json).replace(/^\uFEFF/, '').trim());
+    if (!data || !['liked', 'playlists', 'saved', 'history'].some((k) => Array.isArray(data[k]))) throw new Error('vide');
     let added = 0;
     for (const k of ['liked', 'playlists', 'saved', 'history']) {
       if (!Array.isArray(data[k])) continue;
