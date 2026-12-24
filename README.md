@@ -114,7 +114,8 @@ réinstallation**. Seules les modifications du dossier `ios/` demandent une nouv
 - Mini-lecteur (précédent, lecture/pause, suivant) et écran de lecture animé (ouverture, fermeture,
   fermeture en glissant vers le bas).
 - Fond de l'écran de lecture teinté par la couleur de la pochette.
-- Barre de progression et **barre de volume** (app iPhone).
+- Barre de progression et **barre de volume reliée au volume de l'iPhone** (app iPhone) : les boutons latéraux la font bouger, et elle règle le volume du téléphone.
+- **Lecture aléatoire par défaut** : toucher un titre le lance puis mélange la suite (désactivable dans Réglages ; le bouton ▶ « Lire » garde l'ordre).
 - File d'attente réorganisable, **aléatoire** (désactiver rétablit l'ordre d'origine),
   **répéter le titre**, **radio automatique** quand la file se termine.
 - **Paroles synchronisées** (LRCLIB), avec repli sur les paroles de YouTube Music.
@@ -205,8 +206,8 @@ Rappel : dans Safari sur iPhone, la musique s'arrête quand l'écran se verrouil
   moment. Si un titre ne passe pas, l'app affiche un message et passe au suivant.
 - **Version web sur iPhone** : arrêt de la musique écran verrouillé (seule l'app iPhone l'évite).
 - **Audio direct par Cloudflare** : bloqué par YouTube (voir plus haut), désactivé par défaut.
-- **Volume** : la barre règle le volume de Sonae en plus de celui de l'iPhone ; elle ne peut pas monter
-  au-delà du volume réglé avec les boutons du téléphone.
+- **Volume** : la barre est reliée au volume de l'iPhone grâce à un curseur système invisible (seul moyen
+  qu'offre iOS) ; la bulle de volume d'iOS ne s'affiche donc pas pendant que Sonae est ouverte.
 
 ## Pour les développeurs
 
@@ -249,7 +250,7 @@ proxy/
 
 Dans l'app iPhone, l'interface envoie des commandes avec
 `window.webkit.messageHandlers.sonae.postMessage({ cmd, … })` (`load`, `updateQueue`, `play`, `pause`,
-`seek`, `next`, `prev`, `repeat`, `volume`, `innertube`) et reçoit les événements du lecteur via
+`seek`, `next`, `prev`, `repeat`, `volume`, `sysVolumeGet`, `sysVolumeSet`, `innertube`) et reçoit les événements du lecteur via
 `window.__sonaeEvent({ type, … })` (`state`, `time`, `track`, `error`, `queueEnd`). Le lecteur natif fait
 foi sur le titre réellement joué ; l'interface se réaligne sur lui.
 

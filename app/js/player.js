@@ -72,6 +72,11 @@ globalThis.__sonaeEvent = (e) => {
     case 'error':
       emit({ error: e.message || 'Lecture impossible — titre suivant' });
       break;
+    case 'sysvolume':
+      sysVolume = true;
+      state.volume = Math.round((e.value || 0) * 100);
+      emit('volume');
+      break;
     case 'queueEnd':
       state.playing = false;
       emit('state');
@@ -366,14 +371,23 @@ async function extendWithRadio() {
 
 /* ---------- commandes ---------- */
 
-export function playList(songs, start = 0, { shuffle = false } = {}) {
+/** Lecture aléatoire activée d'office au lancement d'un titre (réglable dans Réglages). */
+export const shuffleByDefault = () => localStorage.getItem('metroweb:shuffleDefault') !== '0';
+export function setShuffleByDefault(on) {
+  localStorage.setItem('metroweb:shuffleDefault', on ? '1' : '0');
+}
+
+export function playList(songs, start = 0, { shuffle } = {}) {
   const list = songs.filter((s) => s.type === 'song');
   if (!list.length) return;
   let queue = [...list];
   let index = Math.max(0, list.indexOf(songs[start]) >= 0 ? list.indexOf(songs[start]) : start);
+  // Bouton « Aléatoire » : tout est mélangé. Toucher un titre : il est lu d'abord, la suite est mélangée.
+  const keepFirst = shuffle === undefined;
+  if (keepFirst) shuffle = shuffleByDefault();
   unshuffled = shuffle ? [...list] : null;
   if (shuffle) {
-    queue = shuffled(queue);
+    queue = keepFirst ? [queue[index], ...shuffled(queue.filter((_, i) => i !== index))] : shuffled(queue);
     index = 0;
   }
   state.queue = queue;
@@ -551,8 +565,25 @@ export async function shareFile(name, text) {
 }
 
 let volumeSent = false;
-/** Volume de Sonae (0–100), en plus du volume de l'iPhone. Renvoie false si l'app iPhone est trop ancienne. */
+// App iPhone récente : la barre de volume EST le volume de l'iPhone (boutons latéraux compris).
+let sysVolume = false;
+if (isNative) {
+  bridge.postMessage({ cmd: 'sysVolumeGet' }).then((v) => {
+    sysVolume = true;
+    volumeSent = true;
+    state.volume = Math.round(Number(v) * 100);
+    // Le volume propre à Sonae revient à 100 % : seul compte celui de l'iPhone.
+    bridge.postMessage({ cmd: 'volume', value: 1 }).catch(() => {});
+    emit('volume');
+  }).catch(() => {});
+}
+/** Volume (0–100). Dans l'app iPhone récente : volume de l'iPhone. Renvoie false si l'app iPhone est trop ancienne. */
 export async function setVolume(v) {
+  if (sysVolume) {
+    state.volume = Math.round(Math.min(100, Math.max(0, v)));
+    bridge.postMessage({ cmd: 'sysVolumeSet', value: state.volume / 100 }).catch(() => {});
+    return true;
+  }
   state.volume = Math.round(Math.min(100, Math.max(0, v)));
   localStorage.setItem('metroweb:volume', state.volume);
   audio.volume = state.volume / 100;

@@ -434,7 +434,7 @@ async function viewCollection(id) {
       </div>
       ${tracks.length ? listBlock(tracks, { numbered: isAlbum, thumbs: !isAlbum }) : '<div class="empty">Aucun titre</div>'}
       ${others.map(shelfHTML).join('')}`;
-    $('#c-play').onclick = () => player.playList(tracks, 0);
+    $('#c-play').onclick = () => player.playList(tracks, 0, { shuffle: false });
     $('#c-shuffle').onclick = () => player.playList(tracks, 0, { shuffle: true });
     $('#c-save').onclick = (e) => {
       const on = library.toggleSaved(item);
@@ -519,7 +519,7 @@ function viewFavorites() {
   // « # » en premier, puis A → Z.
   liked = [...liked].sort((a, b) => (letterOf(a.title) === '#') - (letterOf(b.title) === '#') ? (letterOf(a.title) === '#' ? -1 : 1) : sortKey(a.title).localeCompare(sortKey(b.title), 'fr', { sensitivity: 'base', numeric: true }));
   $('#top-action').innerHTML = `<button class="icon-btn accent" id="fav-play" aria-label="Tout lire">${I.play}</button>`;
-  $('#fav-play').onclick = () => player.playList(liked, 0);
+  $('#fav-play').onclick = () => player.playList(liked, 0, { shuffle: false });
   // Mêmes index de registre pour la liste (data-list) et les lignes.
   const ids = liked.map((x) => reg(x));
   registry.length -= ids.length;
@@ -945,7 +945,7 @@ function viewLocal(id) {
       <button class="icon-btn" id="p-del" aria-label="Supprimer">${I.trash}</button>
     </div>
     ${p.tracks.length ? listBlock(p.tracks, { ctx: id }) : '<div class="empty">Ajoutez des titres avec le menu ⋮ d’une chanson.</div>'}`;
-  $('#p-play').onclick = () => player.playList(p.tracks, 0);
+  $('#p-play').onclick = () => player.playList(p.tracks, 0, { shuffle: false });
   $('#p-shuffle').onclick = () => player.playList(p.tracks, 0, { shuffle: true });
   $('#p-rename').onclick = () => {
     const n = prompt('Nouveau nom', p.name);
@@ -999,11 +999,12 @@ function viewSettings() {
     <div class="set-section">
       <div class="set-head">Lecture</div>
       <div class="set-group">
+        ${toggle('s-shuf', 'Lecture aléatoire par défaut', player.shuffleByDefault())}
         ${toggle('s-auto', 'Radio automatique en fin de file', state.autoplay)}
         ${nat ? '' : toggle('s-awake', 'Garder l’écran allumé', state.keepScreenOn)}
         ${nat ? '' : toggle('s-direct', 'Audio direct (expérimental)', state.directAudio)}
       </div>
-      <div class="set-foot">Quand la file est terminée, la radio enchaîne avec des titres similaires.${nat ? '' : ' « Garder l’écran allumé » évite que la musique se coupe au verrouillage dans le navigateur.'}</div>
+      <div class="set-foot">Toucher un titre le lance puis enchaîne la liste dans un ordre aléatoire (le bouton ▶ « Lire » garde l’ordre). Quand la file est terminée, la radio enchaîne avec des titres similaires.${nat ? '' : ' « Garder l’écran allumé » évite que la musique se coupe au verrouillage dans le navigateur.'}</div>
     </div>
     ${nat ? '' : `<div class="set-section">
       <div class="set-head">Connexion</div>
@@ -1032,6 +1033,7 @@ function viewSettings() {
     };
   }
   $('#s-auto').onchange = (e) => player.setAutoplay(e.target.checked);
+  $('#s-shuf').onchange = (e) => player.setShuffleByDefault(e.target.checked);
   $('#s-direct') && ($('#s-direct').onchange = (e) => player.setDirectAudio(e.target.checked));
   $('#s-awake') && ($('#s-awake').onchange = (e) => player.setKeepScreenOn(e.target.checked));
   $('#s-install') && ($('#s-install').onclick = () => deferredInstall.prompt());
@@ -1279,12 +1281,18 @@ seekEl.onchange = () => {
   player.seek(Number(seekEl.value));
 };
 
-// Volume : dans l'app iPhone il règle le son de Sonae (en plus des boutons de l'iPhone).
+// Volume : dans l'app iPhone, la barre suit et règle le volume de l'iPhone (boutons latéraux compris).
 // Dans Safari sur iPhone, seul le volume de l'appareil compte : la barre est masquée.
 const volEl = $('#volume');
 const iosWeb = !player.isNative && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 $('#volume-row').hidden = iosWeb;
 volEl.value = state.volume;
+let volDragging = false;
+volEl.addEventListener('pointerdown', () => (volDragging = true));
+for (const t of ['pointerup', 'pointercancel', 'change']) volEl.addEventListener(t, () => (volDragging = false));
+player.onPlayerChange((what) => {
+  if (what === 'volume' && !volDragging) volEl.value = state.volume;
+});
 let volWarned = false;
 volEl.oninput = async () => {
   const ok = await player.setVolume(Number(volEl.value));

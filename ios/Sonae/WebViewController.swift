@@ -12,6 +12,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandlerWithReply
 
     private var webView: WKWebView!
     private let player = NativePlayer()
+    private let systemVolume = SystemVolume()
     private let startURL: URL = {
         let value = Bundle.main.object(forInfoDictionaryKey: "SonaeURL") as? String ?? "https://itsj1.github.io/Sonae/"
         return URL(string: value)!
@@ -44,6 +45,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandlerWithReply
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        systemVolume.attach(to: view)
+        systemVolume.onChange = { [weak self] value in self?.send(["type": "sysvolume", "value": value]) }
         webView.load(URLRequest(url: startURL))
     }
 
@@ -87,6 +90,10 @@ final class WebViewController: UIViewController, WKScriptMessageHandlerWithReply
         case "prev": player.previous()
         case "repeat": player.setRepeat(body["mode"] as? String ?? "off")
         case "volume": player.setVolume(Float(number("value")))
+        case "sysVolumeGet":
+            replyHandler(systemVolume.current, nil)
+            return
+        case "sysVolumeSet": systemVolume.set(Float(number("value")))
         case "signing":
             replyHandler(Signing.info(), nil)
             return
