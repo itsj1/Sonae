@@ -1211,6 +1211,7 @@ function openNow() {
 }
 function closeNow() {
   if (!nowOpen) return;
+  untilt();
   nowOpen = false;
   now.classList.remove('open', 'dragging');
   now.style.transform = '';
@@ -1334,34 +1335,57 @@ now.addEventListener('touchend', endDrag);
 now.addEventListener('touchcancel', endDrag);
 
 // Pochette en 3D : elle s'incline en suivant le doigt, puis revient en place avec un léger rebond.
+// Un seul doigt suivi à la fois, une mise à jour par image affichée, et la pochette est relâchée
+// dans tous les cas (doigt levé, geste annulé, app en arrière-plan, écran de lecture fermé).
 const artBox = $('.art-box');
-let tiltRect = null;
-const tilt = (x, y) => {
-  const px = Math.min(1, Math.max(0, (x - tiltRect.left) / tiltRect.width));
-  const py = Math.min(1, Math.max(0, (y - tiltRect.top) / tiltRect.height));
-  artBox.style.setProperty('--ry', `${((px - 0.5) * 26).toFixed(2)}deg`);
-  artBox.style.setProperty('--rx', `${((0.5 - py) * 26).toFixed(2)}deg`);
+const tiltState = { id: null, rect: null, x: 0, y: 0, raf: 0 };
+const applyTilt = () => {
+  tiltState.raf = 0;
+  const r = tiltState.rect;
+  if (!r) return;
+  const px = Math.min(1, Math.max(0, (tiltState.x - r.left) / r.width));
+  const py = Math.min(1, Math.max(0, (tiltState.y - r.top) / r.height));
+  artBox.style.setProperty('--ry', `${((px - 0.5) * 22).toFixed(2)}deg`);
+  artBox.style.setProperty('--rx', `${((0.5 - py) * 22).toFixed(2)}deg`);
   artBox.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`);
   artBox.style.setProperty('--my', `${(py * 100).toFixed(1)}%`);
 };
-artBox.addEventListener('pointerdown', (e) => {
-  if (now.classList.contains('video')) return;
-  tiltRect = artBox.getBoundingClientRect();
-  artBox.setPointerCapture?.(e.pointerId);
-  artBox.classList.add('tilting');
-  artBox.style.setProperty('--press', '1.04');
-  tilt(e.clientX, e.clientY);
-});
-artBox.addEventListener('pointermove', (e) => tiltRect && tilt(e.clientX, e.clientY));
+const queueTilt = (e) => {
+  tiltState.x = e.clientX;
+  tiltState.y = e.clientY;
+  if (!tiltState.raf) tiltState.raf = requestAnimationFrame(applyTilt);
+};
 const untilt = () => {
-  if (!tiltRect) return;
-  tiltRect = null;
+  if (tiltState.id == null) return;
+  tiltState.id = null;
+  tiltState.rect = null;
+  cancelAnimationFrame(tiltState.raf);
+  tiltState.raf = 0;
   artBox.classList.remove('tilting');
   for (const k of ['--rx', '--ry', '--press', '--mx', '--my']) artBox.style.removeProperty(k);
 };
-artBox.addEventListener('pointerup', untilt);
-artBox.addEventListener('pointercancel', untilt);
-artBox.addEventListener('lostpointercapture', untilt);
+artBox.addEventListener('pointerdown', (e) => {
+  if (now.classList.contains('video') || tiltState.id != null) return;
+  e.preventDefault();
+  tiltState.id = e.pointerId;
+  // Mesure de la pochette à plat (sans l'inclinaison en cours).
+  tiltState.rect = artBox.getBoundingClientRect();
+  try { artBox.setPointerCapture(e.pointerId); } catch {}
+  artBox.classList.add('tilting');
+  artBox.style.setProperty('--press', '1.04');
+  queueTilt(e);
+});
+artBox.addEventListener('pointermove', (e) => {
+  if (e.pointerId === tiltState.id) queueTilt(e);
+});
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  artBox.addEventListener(t, (e) => e.pointerId === tiltState.id && untilt());
+}
+document.addEventListener('visibilitychange', untilt);
+window.addEventListener('blur', untilt);
+// Pas de défilement, de loupe ni de menu pendant l'inclinaison (iPhone).
+artBox.addEventListener('touchstart', (e) => e.cancelable && e.preventDefault(), { passive: false });
+artBox.addEventListener('touchmove', (e) => e.cancelable && e.preventDefault(), { passive: false });
 
 function updateNow() {
   const s = state.current;
