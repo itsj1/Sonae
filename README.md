@@ -207,7 +207,7 @@ Rappel : dans Safari sur iPhone, la musique s'arrête quand l'écran se verrouil
 - **Version web sur iPhone** : arrêt de la musique écran verrouillé (seule l'app iPhone l'évite).
 - **Audio direct par Cloudflare** : bloqué par YouTube (voir plus haut), désactivé par défaut.
 - **« Sign in to confirm you're not a bot »** : YouTube limite parfois la lecture directe. Sonae ne contourne
-  pas cette vérification : elle cesse ses demandes pendant 30 minutes et passe par le lecteur officiel de
+  pas cette vérification : elle cesse ses demandes (5 minutes, puis jusqu'à 30 si le refus se répète, ou jusqu'au changement de réseau) et passe par le lecteur officiel de
   YouTube (écran allumé), puis revient à la lecture normale.
 - **Volume** : la barre est reliée au volume de l'iPhone grâce à un curseur système invisible (seul moyen
   qu'offre iOS) ; la bulle de volume d'iOS ne s'affiche donc pas pendant que Sonae est ouverte.

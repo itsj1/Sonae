@@ -13,6 +13,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandlerWithReply
     private var webView: WKWebView!
     private let player = NativePlayer()
     private let systemVolume = SystemVolume()
+    private let network = NetworkWatch()
     private let startURL: URL = {
         let value = Bundle.main.object(forInfoDictionaryKey: "SonaeURL") as? String ?? "https://itsj1.github.io/Sonae/"
         return URL(string: value)!
@@ -46,6 +47,11 @@ final class WebViewController: UIViewController, WKScriptMessageHandlerWithReply
     override func viewDidLoad() {
         super.viewDidLoad()
         systemVolume.attach(to: view)
+        network.onChange = { [weak self] in
+            self?.player.networkChanged()
+            self?.send(["type": "network"])
+        }
+        network.start()
         systemVolume.onChange = { [weak self] value in self?.send(["type": "sysvolume", "value": value]) }
         webView.load(URLRequest(url: startURL))
     }

@@ -109,6 +109,9 @@ final class NativePlayer: NSObject {
         playIndex(newIndex, start: start, autoplay: play)
     }
 
+    /// Autre réseau : la limitation de YouTube visait l'adresse du précédent.
+    func networkChanged() { blockedUntil = .distantPast }
+
     /// File vidée : l'interface a pris le relais avec le lecteur officiel de YouTube.
     private func stop() {
         index = 0
@@ -253,7 +256,7 @@ final class NativePlayer: NSObject {
                     self.failures += 1
                     if blocked || self.failures >= 3 {
                         // On s'arrête ici : enchaîner les titres multiplierait les demandes refusées.
-                        if blocked { self.blockedUntil = Date().addingTimeInterval(600) }
+                        if blocked { self.blockedUntil = Date().addingTimeInterval(300) }
                         self.failures = 0
                         self.wantsToPlay = false
                         self.onEvent?(["type": "state", "playing": false, "buffering": false])
@@ -304,7 +307,7 @@ final class NativePlayer: NSObject {
             let wasBlocked = blocked
             await MainActor.run {
                 guard let self else { return }
-                if wasBlocked { self.blockedUntil = Date().addingTimeInterval(600) }
+                if wasBlocked { self.blockedUntil = Date().addingTimeInterval(300) }
                 guard self.loadToken == token else { return }
                 if self.preparing == nextItem.id { self.preparing = nil }
                 // La file a pu bouger pendant la demande : le titre doit toujours être le suivant.

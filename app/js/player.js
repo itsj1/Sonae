@@ -50,14 +50,17 @@ const forNative = (s) => ({
 /* YouTube limite parfois la lecture directe (« confirm you're not a bot »). On n'insiste pas : aucune
    nouvelle demande directe pendant un moment, et les titres passent par le lecteur officiel de YouTube. */
 const BLOCK_KEY = 'metroweb:ytBlockedUntil';
-const BLOCK_MS = 30 * 60 * 1000;
+const BLOCK_COUNT = 'metroweb:ytBlocks';
+const BLOCK_MIN = [5, 10, 20, 30]; // pause de plus en plus longue si les refus se répètent
 const isBlocked = () => Number(localStorage.getItem(BLOCK_KEY) || 0) > Date.now();
 const isBotCheck = (e) => !!e.blocked || /not a bot|robot|répondu 429/i.test(e.message || '');
 /** L'iPhone (AVPlayer) joue le titre en cours, et non le lecteur officiel de secours. */
 const onNative = () => isNative && state.engine === 'native';
 
 function handleBlock() {
-  localStorage.setItem(BLOCK_KEY, String(Date.now() + BLOCK_MS));
+  const count = Number(localStorage.getItem(BLOCK_COUNT) || 0);
+  localStorage.setItem(BLOCK_COUNT, String(count + 1));
+  localStorage.setItem(BLOCK_KEY, String(Date.now() + BLOCK_MIN[Math.min(count, BLOCK_MIN.length - 1)] * 60000));
   const resume = !userPaused && !nativeCued;
   // File vidée côté iPhone : il cesse d'essayer les titres suivants un par un.
   state.engine = 'yt';
@@ -75,7 +78,7 @@ function syncQueue() {
 
 globalThis.__sonaeEvent = (e) => {
   // Lecteur de secours actif : seuls les boutons de volume de l'iPhone nous intéressent encore.
-  if (!onNative() && e.type !== 'sysvolume') return;
+  if (!onNative() && e.type !== 'sysvolume' && e.type !== 'network') return;
   switch (e.type) {
     case 'state':
       state.playing = e.playing;
@@ -86,6 +89,8 @@ globalThis.__sonaeEvent = (e) => {
       // Le titre réellement joué par l'iPhone fait foi : rattrape un changement manqué.
       if (e.id && state.current?.id !== e.id) followNative(e.index, e.id);
       state.position = e.position || 0;
+      // La lecture directe tient depuis un moment : la prochaine pause éventuelle repartira de 5 minutes.
+      if (state.position > 30 && localStorage.getItem(BLOCK_COUNT)) localStorage.removeItem(BLOCK_COUNT);
       if (e.duration) state.duration = e.duration;
       emit('time');
       break;
@@ -96,6 +101,10 @@ globalThis.__sonaeEvent = (e) => {
     case 'error':
       if (isBotCheck(e)) return handleBlock();
       emit({ error: e.message || 'Lecture impossible — titre suivant' });
+      break;
+    case 'network':
+      // Autre réseau (Wi-Fi ↔ 4G) : le prochain titre retente la lecture directe.
+      localStorage.removeItem(BLOCK_KEY);
       break;
     case 'sysvolume':
       sysVolume = true;
