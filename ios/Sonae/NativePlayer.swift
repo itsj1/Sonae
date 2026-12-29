@@ -55,6 +55,12 @@ final class NativePlayer: NSObject {
     private var noItemSince: Date?
     private var recoveries = 0
     private var recoveryTrackId: String?
+    /// Titres refusés d'affilée : au troisième, on s'arrête au lieu de faire défiler toute la file.
+    private var failures = 0
+    /// Pas de préparation à l'avance tant que YouTube limite les demandes.
+    private var blockedUntil = Date.distantPast
+    /// Titre suivant en cours de préparation (évite de le demander plusieurs fois).
+    private var preparing: String?
 
     override init() {
         super.init()
@@ -98,7 +104,22 @@ final class NativePlayer: NSObject {
     func load(items newItems: [Item], index newIndex: Int, start: Double, play: Bool, repeatMode mode: String) {
         items = newItems
         repeatMode = mode
+        failures = 0
+        guard !newItems.isEmpty else { return stop() }
         playIndex(newIndex, start: start, autoplay: play)
+    }
+
+    /// File vidée : l'interface a pris le relais avec le lecteur officiel de YouTube.
+    private func stop() {
+        index = 0
+        loadToken = UUID()
+        wantsToPlay = false
+        loading = false
+        preparing = nil
+        queuedNext = nil
+        player.pause()
+        player.removeAllItems()
+        updateNowPlaying()
     }
 
     /// File modifiée (ajout, déplacement, radio…) sans changer le titre en cours.
@@ -114,8 +135,14 @@ final class NativePlayer: NSObject {
         items = newItems
         index = resolved
         if resolved != newIndex { sendTrack() }
-        dropQueuedNext()
-        prepareNext()
+        if let queued = queuedNext, items.indices.contains(index + 1), items[index + 1].id == queued.id,
+           player.items().contains(queued.item) {
+            // Le titre suivant n'a pas changé : inutile de redemander son lien.
+            queuedNext = (index + 1, queued.id, queued.item)
+        } else {
+            dropQueuedNext()
+            prepareNext()
+        }
         updateNowPlaying()
     }
 
@@ -190,6 +217,7 @@ final class NativePlayer: NSObject {
         wantsToPlay = autoplay
         loading = true
         endedManually = nil
+        preparing = nil
         resetHealth(keepRecoveries: recoveryTrackId == item.id)
         dropQueuedNext()
         player.pause()
@@ -204,6 +232,7 @@ final class NativePlayer: NSObject {
                 await MainActor.run {
                     guard let self, self.loadToken == token else { return }
                     self.loading = false
+                    self.failures = 0
                     let playerItem = self.makeItem(stream.url, id: item.id, duration: stream.duration ?? item.duration)
                     if let duration = stream.duration { self.currentDuration = duration }
                     self.player.actionAtItemEnd = self.repeatMode == "one" ? .pause : .advance
@@ -220,6 +249,18 @@ final class NativePlayer: NSObject {
                 await MainActor.run {
                     guard let self, self.loadToken == token else { return }
                     self.loading = false
+                    let blocked = (error as? InnerTube.Failure)?.blocked ?? false
+                    self.failures += 1
+                    if blocked || self.failures >= 3 {
+                        // On s'arrête ici : enchaîner les titres multiplierait les demandes refusées.
+                        if blocked { self.blockedUntil = Date().addingTimeInterval(600) }
+                        self.failures = 0
+                        self.wantsToPlay = false
+                        self.onEvent?(["type": "state", "playing": false, "buffering": false])
+                        self.onEvent?(["type": "error", "index": newIndex, "blocked": blocked,
+                                       "message": "\(error.localizedDescription) — lecture arrêtée"])
+                        return
+                    }
                     self.onEvent?(["type": "error", "index": newIndex, "message": "\(error.localizedDescription) — titre suivant"])
                     if autoplay {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
@@ -250,11 +291,25 @@ final class NativePlayer: NSObject {
         let nextIndex = index + 1 < items.count ? index + 1 : (repeatMode == "all" ? 0 : -1)
         guard nextIndex >= 0 else { return }
         let nextItem = items[nextIndex]
+        guard Date() >= blockedUntil, preparing != nextItem.id else { return }
+        preparing = nextItem.id
         let token = loadToken
         Task { [weak self] in
-            guard let stream = try? await InnerTube.audioStream(videoId: nextItem.id) else { return }
+            var stream: InnerTube.AudioStream?
+            var blocked = false
+            do { stream = try await InnerTube.audioStream(videoId: nextItem.id) } catch {
+                blocked = (error as? InnerTube.Failure)?.blocked ?? false
+            }
+            let result = stream
+            let wasBlocked = blocked
             await MainActor.run {
-                guard let self, self.loadToken == token, self.queuedNext == nil,
+                guard let self else { return }
+                if wasBlocked { self.blockedUntil = Date().addingTimeInterval(600) }
+                guard self.loadToken == token else { return }
+                if self.preparing == nextItem.id { self.preparing = nil }
+                // La file a pu bouger pendant la demande : le titre doit toujours être le suivant.
+                let nextIndex = self.index + 1 < self.items.count ? self.index + 1 : 0
+                guard let stream = result, self.repeatMode != "one", self.queuedNext == nil,
                       self.items.indices.contains(nextIndex), self.items[nextIndex].id == nextItem.id,
                       let currentItem = self.player.currentItem else { return }
                 let playerItem = self.makeItem(stream.url, id: nextItem.id, duration: stream.duration ?? nextItem.duration)
@@ -439,6 +494,8 @@ final class NativePlayer: NSObject {
             recoveries += 1
             recoveryTrackId = current?.id
             let position = player.currentTime().seconds
+            // Lien refusé ou périmé (changement de réseau, par exemple) : il en faut un neuf.
+            if let id = current?.id { InnerTube.StreamCache.shared.remove(id) }
             onEvent?(["type": "error", "index": index, "message": "Reprise de la lecture (\(reason))…"])
             playIndex(index, start: position.isFinite ? max(0, position - 1) : 0, autoplay: true)
         } else {

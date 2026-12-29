@@ -22,6 +22,8 @@ enum InnerTube {
 
     struct Failure: LocalizedError {
         let message: String
+        /// YouTube demande de confirmer qu'on n'est pas un robot : on n'insiste pas.
+        var blocked = false
         var errorDescription: String? { message }
     }
 
@@ -43,6 +45,7 @@ enum InnerTube {
         for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 429 { throw Failure(message: "YouTube Music a répondu 429", blocked: true) }
         guard (200..<300).contains(status) else { throw Failure(message: "YouTube Music a répondu \(status)") }
         return data
     }
@@ -68,11 +71,45 @@ enum InnerTube {
 
     /// Lien audio AAC (itag 140) du titre, lisible par AVPlayer.
     static func audioStream(videoId: String) async throws -> AudioStream {
+        if let cached = StreamCache.shared.get(videoId) { return cached }
+        let stream: AudioStream
         do {
-            return try await resolve(videoId: videoId, visitor: await visitorData())
+            stream = try await resolve(videoId: videoId, visitor: await visitorData())
+        } catch let failure as Failure where failure.blocked {
+            // Vérification anti-robot : réessayer tout de suite ne ferait que la prolonger.
+            throw failure
         } catch {
             // Identifiant visiteur périmé : on en redemande un et on réessaie une fois.
-            return try await resolve(videoId: videoId, visitor: await visitorData(refresh: true))
+            stream = try await resolve(videoId: videoId, visitor: await visitorData(refresh: true))
+        }
+        StreamCache.shared.set(videoId, stream)
+        return stream
+    }
+
+    /// Liens déjà obtenus, gardés jusqu'à leur expiration : moins de demandes à YouTube.
+    final class StreamCache: @unchecked Sendable {
+        static let shared = StreamCache()
+        private let lock = NSLock()
+        private var entries: [String: (stream: AudioStream, expires: Date)] = [:]
+
+        func get(_ id: String) -> AudioStream? {
+            lock.lock(); defer { lock.unlock() }
+            guard let entry = entries[id], entry.expires > Date() else { return nil }
+            return entry.stream
+        }
+
+        func set(_ id: String, _ stream: AudioStream) {
+            let query = URLComponents(url: stream.url, resolvingAgainstBaseURL: false)?.queryItems
+            guard let raw = query?.first(where: { $0.name == "expire" })?.value, let seconds = Double(raw) else { return }
+            lock.lock(); defer { lock.unlock() }
+            entries = entries.filter { $0.value.expires > Date() }
+            // Marge : le lien doit rester valable pendant toute la durée du titre.
+            entries[id] = (stream, Date(timeIntervalSince1970: seconds - 1200))
+        }
+
+        func remove(_ id: String) {
+            lock.lock(); defer { lock.unlock() }
+            entries[id] = nil
         }
     }
 
@@ -97,7 +134,8 @@ enum InnerTube {
         let status = playability?["status"] as? String ?? "?"
         guard status == "OK" else {
             let reason = playability?["reason"] as? String ?? ""
-            throw Failure(message: "Titre illisible (\(status)) \(reason)")
+            let bot = reason.range(of: "not a bot|robot", options: [.regularExpression, .caseInsensitive]) != nil
+            throw Failure(message: "Titre illisible (\(status)) \(reason)", blocked: bot)
         }
         let streaming = json["streamingData"] as? [String: Any]
         let formats = (streaming?["adaptiveFormats"] as? [[String: Any]] ?? []).filter {

@@ -47,11 +47,35 @@ const forNative = (s) => ({
   thumb: (s.thumb || '').replace(/=w\d+-h\d+/, '=w544-h544'),
   duration: s.duration || 0,
 });
+/* YouTube limite parfois la lecture directe (« confirm you're not a bot »). On n'insiste pas : aucune
+   nouvelle demande directe pendant un moment, et les titres passent par le lecteur officiel de YouTube. */
+const BLOCK_KEY = 'metroweb:ytBlockedUntil';
+const BLOCK_MS = 30 * 60 * 1000;
+const isBlocked = () => Number(localStorage.getItem(BLOCK_KEY) || 0) > Date.now();
+const isBotCheck = (e) => !!e.blocked || /not a bot|robot|répondu 429/i.test(e.message || '');
+/** L'iPhone (AVPlayer) joue le titre en cours, et non le lecteur officiel de secours. */
+const onNative = () => isNative && state.engine === 'native';
+
+function handleBlock() {
+  localStorage.setItem(BLOCK_KEY, String(Date.now() + BLOCK_MS));
+  const resume = !userPaused && !nativeCued;
+  // File vidée côté iPhone : il cesse d'essayer les titres suivants un par un.
+  state.engine = 'yt';
+  nativeCall({ cmd: 'load', items: [], index: 0, start: 0, play: false, repeat: 'off' });
+  state.playing = false;
+  state.buffering = false;
+  emit('state');
+  emit({ error: 'YouTube limite la lecture directe pour le moment. Lecture par le lecteur YouTube : gardez Sonae ouverte et l’écran allumé.', long: true });
+  if (resume) loadCurrent(true, state.position);
+}
+
 function syncQueue() {
-  if (isNative) nativeCall({ cmd: 'updateQueue', items: state.queue.map(forNative), index: state.index });
+  if (onNative()) nativeCall({ cmd: 'updateQueue', items: state.queue.map(forNative), index: state.index });
 }
 
 globalThis.__sonaeEvent = (e) => {
+  // Lecteur de secours actif : seuls les boutons de volume de l'iPhone nous intéressent encore.
+  if (!onNative() && e.type !== 'sysvolume') return;
   switch (e.type) {
     case 'state':
       state.playing = e.playing;
@@ -70,6 +94,7 @@ globalThis.__sonaeEvent = (e) => {
       followNative(e.index, e.id);
       break;
     case 'error':
+      if (isBotCheck(e)) return handleBlock();
       emit({ error: e.message || 'Lecture impossible — titre suivant' });
       break;
     case 'sysvolume':
@@ -108,6 +133,9 @@ let ready;
 let tick = null;
 let radioLoading = false;
 let userPaused = false;
+let nativeCued = false; // titre seulement préparé (restauration au lancement), pas lancé
+let ytErrors = 0;
+let ytWatchdog = 0;
 let lastResume = 0;
 let hiddenAt = 0;
 let lastLoad = 0;
@@ -237,11 +265,13 @@ function loadIframeApi() {
 }
 
 function onStateChange(e) {
-  if (isAudio()) return;
+  if (state.engine !== 'yt') return;
   const S = YT.PlayerState;
   state.buffering = e.data === S.BUFFERING;
   if (e.data === S.PLAYING) {
     state.playing = true;
+    ytErrors = 0;
+    clearTimeout(ytWatchdog);
     keepAwake();
     state.duration = yt.getDuration() || state.current?.duration || 0;
     startTick();
@@ -268,8 +298,16 @@ function onStateChange(e) {
 }
 
 function onError(e) {
-  if (isAudio()) return;
+  if (state.engine !== 'yt') return;
   // 100 : supprimée ; 101/150 : intégration interdite par l'ayant droit.
+  clearTimeout(ytWatchdog);
+  // Plusieurs échecs de suite : on s'arrête au lieu de faire défiler toute la file.
+  if (++ytErrors >= 3) {
+    ytErrors = 0;
+    state.playing = state.buffering = false;
+    emit('state');
+    return emit({ error: 'YouTube refuse la lecture pour le moment. Réessayez plus tard.', long: true });
+  }
   const msg = e.data === 101 || e.data === 150 ? 'Ce titre ne peut pas être lu hors de YouTube' : 'Lecture impossible';
   emit({ error: `${msg} — titre suivant` });
   setTimeout(() => next(true), 800);
@@ -278,7 +316,7 @@ function onError(e) {
 function startTick() {
   clearInterval(tick);
   tick = setInterval(() => {
-    if (isAudio() || !yt?.getCurrentTime) return;
+    if (state.engine !== 'yt' || !yt?.getCurrentTime) return;
     state.position = yt.getCurrentTime() || 0;
     state.duration = yt.getDuration() || state.duration;
     emit('time');
@@ -305,14 +343,18 @@ async function loadCurrent(autoplay = true, start = 0) {
   persist();
   if (state.autoplay && state.index >= state.queue.length - 2) extendWithRadio();
 
-  if (isNative) {
+  if (isNative && !isBlocked()) {
     state.engine = 'native';
+    nativeCued = !autoplay;
+    clearTimeout(ytWatchdog);
+    yt?.stopVideo?.();
+    if (!state.keepScreenOn) releaseAwake();
     nativeCall({ cmd: 'load', items: state.queue.map(forNative), index: state.index, start, play: autoplay, repeat: state.repeat });
     if (!volumeSent) setVolume(state.volume);
     return;
   }
 
-  const src = state.directAudio && audioUrl(song.id);
+  const src = !isNative && state.directAudio && audioUrl(song.id);
   if (src) {
     // Pas d'« await » avant audio.play() : sur iPhone, la lecture doit partir du geste de l'utilisateur.
     state.engine = 'audio';
@@ -336,8 +378,17 @@ async function loadCurrent(autoplay = true, start = 0) {
 
   state.engine = 'yt';
   audio.pause();
+  if (isNative && autoplay) {
+    clearTimeout(ytWatchdog);
+    ytWatchdog = setTimeout(() => {
+      if (state.current !== song || state.engine !== 'yt' || state.playing || userPaused) return;
+      state.buffering = false;
+      emit('state');
+      emit({ error: 'YouTube ne lance pas ce titre. Réessayez plus tard.', long: true });
+    }, 20000);
+  }
   const p = await loadIframeApi();
-  if (state.current !== song) return;
+  if (state.current !== song || state.engine !== 'yt') return;
   if (autoplay) p.loadVideoById({ videoId: song.id, startSeconds: start });
   else p.cueVideoById({ videoId: song.id, startSeconds: start });
 }
@@ -453,7 +504,8 @@ export function move(from, to) {
 export function play() {
   userPaused = false;
   if (!state.current) return;
-  if (isNative) return void nativeCall({ cmd: 'play' });
+  nativeCued = false;
+  if (onNative()) return void nativeCall({ cmd: 'play' });
   if (isAudio()) {
     if (!audio.getAttribute('data-id')) return loadCurrent(true, state.position);
     audio.play().catch(() => {});
@@ -464,7 +516,7 @@ export function play() {
 }
 export function pause() {
   userPaused = true;
-  if (isNative) return void nativeCall({ cmd: 'pause' });
+  if (onNative()) return void nativeCall({ cmd: 'pause' });
   if (isAudio()) audio.pause();
   else yt?.pauseVideo();
 }
@@ -473,7 +525,7 @@ export function toggle() {
 }
 export function seek(sec) {
   state.position = sec;
-  if (isNative) nativeCall({ cmd: 'seek', time: sec });
+  if (onNative()) nativeCall({ cmd: 'seek', time: sec });
   else if (isAudio()) {
     if (audio.readyState > 0) audio.currentTime = sec;
     else pendingSeek = sec;
@@ -538,7 +590,7 @@ export function toggleShuffle() {
 export function cycleRepeat() {
   // Deux états : répéter le titre en cours, ou non.
   state.repeat = state.repeat === 'off' ? 'one' : 'off';
-  if (isNative) nativeCall({ cmd: 'repeat', mode: state.repeat });
+  if (onNative()) nativeCall({ cmd: 'repeat', mode: state.repeat });
   emit('state');
   persist();
 }
@@ -606,7 +658,7 @@ export function setDirectAudio(v) {
 /* ---------- Media Session (écran verrouillé, casque, notification) ---------- */
 
 function updateMediaSession() {
-  if (isNative || !('mediaSession' in navigator)) return;
+  if (onNative() || !('mediaSession' in navigator)) return;
   const s = state.current;
   if (!s) return;
   navigator.mediaSession.metadata = new MediaMetadata({
@@ -655,7 +707,8 @@ export function setAutoplay(v) {
 
 let wakeLock = null;
 async function keepAwake() {
-  if (!state.keepScreenOn || !('wakeLock' in navigator) || wakeLock || document.hidden) return;
+  // Lecteur de secours dans l'app iPhone : l'écran doit rester allumé pour que la musique continue.
+  if (!(state.keepScreenOn || (isNative && !onNative())) || !('wakeLock' in navigator) || wakeLock || document.hidden) return;
   try {
     wakeLock = await navigator.wakeLock.request('screen');
     wakeLock.addEventListener('release', () => (wakeLock = null));
@@ -668,7 +721,7 @@ function releaseAwake() {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && state.playing) keepAwake();
   // De retour sur l'app : si la lecture a été coupée malgré tout, on reprend.
-  if (!document.hidden && !isAudio() && !userPaused && state.current && yt?.getPlayerState?.() === YT.PlayerState.PAUSED) yt.playVideo();
+  if (!document.hidden && state.engine === 'yt' && !userPaused && state.current && yt?.getPlayerState?.() === YT.PlayerState.PAUSED) yt.playVideo();
 });
 
 export function setKeepScreenOn(v) {

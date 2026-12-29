@@ -50,12 +50,12 @@ const fmt = (sec) => {
 const artistLine = (s) => (s.artists?.length ? s.artists.map((a) => a.name).join(', ') : s.subtitle || '');
 
 let toastTimer;
-function toast(msg) {
+function toast(msg, ms = 2600) {
   const t = $('#toast');
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+  toastTimer = setTimeout(() => t.classList.remove('show'), ms);
 }
 
 function routeFor(item) {
@@ -1611,8 +1611,14 @@ function rgbToHsl(r, g, b) {
   return [h / 6, s, l];
 }
 
+let usingBackup = false;
 player.onPlayerChange((what) => {
-  if (what?.error) return toast(what.error);
+  if (what?.error) return toast(what.error, what.long ? 7000 : undefined);
+  // Lecteur officiel de secours : il reste visible à la place de la pochette.
+  if (player.isNative && what !== 'time') {
+    const backup = state.engine === 'yt';
+    if (backup !== usingBackup) now.classList.toggle('video', (usingBackup = backup));
+  }
   if (what === 'time') return updateTime();
   updateNow();
   if (what === 'queue' || what === 'track') renderQueue(what === 'track');
